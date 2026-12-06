@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'me.fokend'
-version = '1.2.1'
+version = '1.2.2'
 
 repositories {
     mavenCentral()
@@ -27,6 +27,7 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 processResources {
+    inputs.property 'version', project.version
     filteringCharset = 'UTF-8'
     filesMatching('plugin.yml') {
         expand(version: project.version)

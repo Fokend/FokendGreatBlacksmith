@@ -142,24 +142,34 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
     private volatile boolean shuttingDown;
     private boolean searchingDungeon;
     private final List<RestoreJob> restoreJobs = new ArrayList<>();
+    /** Ключи блоков арены, которые ещё откатываются: защищены от ломания/поршней/взрывов до конца отката. */
+    private final Set<String> restoringKeys = new HashSet<>();
     private final Map<Material, BlockData> blockDataCache = new EnumMap<>(Material.class);
 
     private enum PlaceMode { SET, CLEAR_IF_NOT_AIR, FILL_IF_EMPTY }
 
     private record PendingBlock(int x, int y, int z, BlockData data, PlaceMode mode) {}
 
-    /** Пошаговый откат арены: фаза 0 — убрать хрупкие блоки, 1 — вернуть BlockData, 2 — вернуть TileState. */
+    /**
+     * Пошаговый откат арены: фаза 0 — убрать хрупкие блоки, 1 — вернуть BlockData и сразу TileState того же блока.
+     * TileState применяется в том же шаге, что и BlockData: иначе между тиками восстановленный пустой контейнер
+     * можно сломать, а затем откат вернул бы его уже с содержимым (дюп). Пока откат идёт, все его блоки
+     * защищены через {@link #restoringKeys}.
+     */
     private static final class RestoreJob {
         final DungeonSession session;
         final List<Map.Entry<Location, BlockData>> entries;
-        final List<BlockState> tiles;
+        final Map<Location, BlockState> tiles;
+        final Set<String> keys;
         int phase = 0;
         int index = 0;
 
-        RestoreJob(DungeonSession session, List<Map.Entry<Location, BlockData>> entries, List<BlockState> tiles) {
+        RestoreJob(DungeonSession session, List<Map.Entry<Location, BlockData>> entries,
+                   Map<Location, BlockState> tiles, Set<String> keys) {
             this.session = session;
             this.entries = entries;
             this.tiles = tiles;
+            this.keys = keys;
         }
 
         /** @return true, когда откат полностью завершён */
@@ -176,9 +186,18 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
                     if (index >= entries.size()) { phase = 2; index = 0; continue; }
                     Map.Entry<Location, BlockData> e = entries.get(index++);
                     e.getKey().getBlock().setBlockData(e.getValue(), false);
+                    BlockState tile = tiles.remove(e.getKey());
+                    if (tile != null) {
+                        tile.update(true, false);
+                    }
                 } else if (phase == 2) {
-                    if (index >= tiles.size()) { phase = 3; return true; }
-                    tiles.get(index++).update(true, false);
+                    // Страховка: снапшоты, для которых не нашлось записи BlockData
+                    for (BlockState tile : tiles.values()) {
+                        tile.update(true, false);
+                    }
+                    tiles.clear();
+                    phase = 3;
+                    return true;
                 } else {
                     return true;
                 }
@@ -907,6 +926,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
             RestoreJob job = restoreJobs.getFirst();
             if (job.step(deadline, BATCH_MAX_OPS_PER_TICK)) {
                 restoreJobs.remove(job);
+                restoringKeys.removeAll(job.keys);
                 releaseTickets(job.session);
             }
         }
@@ -920,6 +940,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
             releaseTickets(job.session);
         }
         restoreJobs.clear();
+        restoringKeys.clear();
     }
 
     private void releaseTickets(DungeonSession session) {
@@ -1236,7 +1257,9 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
 
         for (Player player : Bukkit.getOnlinePlayers()) {
             player.hideBossBar(session.bossBar);
-            if (closeInventories && session.merchant != null
+            // Торговое окно закрывается всегда (и при перезапуске/выключении): иначе игрок продолжает
+            // торговать с продавцом уже удалённого пустыря.
+            if (session.merchant != null
                     && player.getOpenInventory().getTopInventory() instanceof org.bukkit.inventory.MerchantInventory mi
                     && session.merchant.equals(mi.getMerchant())) {
                 player.closeInventory();
@@ -1259,7 +1282,9 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
 
         List<Map.Entry<Location, BlockData>> entries = new ArrayList<>(session.originalBlocks.entrySet());
         Collections.reverse(entries);
-        RestoreJob job = new RestoreJob(session, entries, new ArrayList<>(session.tileStates.values()));
+        Set<String> keys = new HashSet<>(session.protectedBlockKeys);
+        RestoreJob job = new RestoreJob(session, entries, new HashMap<>(session.tileStates), keys);
+        restoringKeys.addAll(keys);
         session.tileStates.clear();
         session.originalBlocks.clear();
         session.protectedBlockKeys.clear();
@@ -2083,7 +2108,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
     // Protect Wasteland & Trailer blocks while active
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBlockBreak(BlockBreakEvent event) {
-        if (activeDungeon != null && isProtectedDungeonBlock(activeDungeon, event.getBlock())) {
+        if (isGuardedBlock(event.getBlock())) {
             event.setCancelled(true);
             event.getPlayer().sendActionBar(Component.text("⚠ Нельзя ломать блоки на пустыре Великого Кузнеца!", NamedTextColor.RED));
         }
@@ -2091,8 +2116,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBlockPlace(BlockPlaceEvent event) {
-        if (activeDungeon != null && (isProtectedDungeonBlock(activeDungeon, event.getBlock())
-                || isInsideWasteland(activeDungeon, event.getBlock().getLocation()))) {
+        if (isGuardedOrInside(event.getBlock())) {
             event.setCancelled(true);
             event.getPlayer().sendActionBar(Component.text("⚠ Нельзя ставить блоки на пустыре Великого Кузнеца!", NamedTextColor.RED));
         }
@@ -2100,24 +2124,117 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onEntityExplode(EntityExplodeEvent event) {
-        if (activeDungeon == null) return;
-        event.blockList().removeIf(b -> isProtectedDungeonBlock(activeDungeon, b)
-                || isInsideWasteland(activeDungeon, b.getLocation()));
+        event.blockList().removeIf(this::isGuardedOrInside);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBlockExplode(BlockExplodeEvent event) {
-        if (activeDungeon == null) return;
-        event.blockList().removeIf(b -> isProtectedDungeonBlock(activeDungeon, b)
-                || isInsideWasteland(activeDungeon, b.getLocation()));
+        event.blockList().removeIf(this::isGuardedOrInside);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onFluidFlow(BlockFromToEvent event) {
-        if (activeDungeon != null && (isProtectedDungeonBlock(activeDungeon, event.getToBlock())
-                || isInsideWasteland(activeDungeon, event.getToBlock().getLocation()))) {
+        if (isGuardedOrInside(event.getToBlock())) {
             event.setCancelled(true);
         }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onPistonExtend(org.bukkit.event.block.BlockPistonExtendEvent event) {
+        org.bukkit.block.BlockFace dir = event.getDirection();
+        if (isGuardedOrInside(event.getBlock().getRelative(dir))) {
+            event.setCancelled(true);
+            return;
+        }
+        for (Block b : event.getBlocks()) {
+            if (isGuardedOrInside(b) || isGuardedOrInside(b.getRelative(dir))) {
+                event.setCancelled(true);
+                return;
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onPistonRetract(org.bukkit.event.block.BlockPistonRetractEvent event) {
+        org.bukkit.block.BlockFace dir = event.getDirection();
+        for (Block b : event.getBlocks()) {
+            if (isGuardedOrInside(b) || isGuardedOrInside(b.getRelative(dir))) {
+                event.setCancelled(true);
+                return;
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onEntityChangeBlock(org.bukkit.event.entity.EntityChangeBlockEvent event) {
+        Block b = event.getBlock();
+        // Падающие блоки, приземлившиеся внутри пустыря, не трогаем (иначе они выпадут предметом),
+        // но блоки арены не может забрать/изменить никто (эндермены, разрушители, падение песка/гравия).
+        if (isGuardedBlock(b)
+                || (!(event.getEntity() instanceof org.bukkit.entity.FallingBlock) && isGuardedOrInside(b))) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onBucketEmpty(org.bukkit.event.player.PlayerBucketEmptyEvent event) {
+        if (isGuardedOrInside(event.getBlock()) || isGuardedOrInside(event.getBlockClicked())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onBucketFill(org.bukkit.event.player.PlayerBucketFillEvent event) {
+        if (isGuardedOrInside(event.getBlock()) || isGuardedOrInside(event.getBlockClicked())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onCauldronChange(org.bukkit.event.block.CauldronLevelChangeEvent event) {
+        if (isGuardedBlock(event.getBlock())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onBlockBurn(org.bukkit.event.block.BlockBurnEvent event) {
+        if (isGuardedBlock(event.getBlock())) {
+            event.setCancelled(true);
+        }
+    }
+
+    /**
+     * Блоки арены с собственным содержимым/зарядом (печь, костёр, котлы, якорь возрождения) нельзя
+     * использовать: при откате их содержимое пропало бы, а котёл с лавой давал бы бесконечную лаву.
+     */
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onGuardedBlockUse(PlayerInteractEvent event) {
+        if (event.getAction() != org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK) return;
+        Block b = event.getClickedBlock();
+        if (b == null || !isGuardedBlock(b)) return;
+        Material type = b.getType();
+        boolean stateful = type == Material.BLAST_FURNACE || type == Material.CAMPFIRE || type == Material.SOUL_CAMPFIRE
+                || type == Material.CAULDRON || type == Material.LAVA_CAULDRON || type == Material.WATER_CAULDRON
+                || type == Material.POWDER_SNOW_CAULDRON || type == Material.RESPAWN_ANCHOR
+                || b.getState(false) instanceof TileState;
+        if (stateful) {
+            event.setUseInteractedBlock(org.bukkit.event.Event.Result.DENY);
+            if (event.getItem() != null && event.getItem().getType().name().endsWith("BUCKET")) {
+                event.setUseItemInHand(org.bukkit.event.Event.Result.DENY);
+            }
+        }
+    }
+
+    /** Блок арены активного пустыря или блок, который ещё откатывается. */
+    private boolean isGuardedBlock(Block block) {
+        if (activeDungeon != null && isProtectedDungeonBlock(activeDungeon, block)) return true;
+        return !restoringKeys.isEmpty() && restoringKeys.contains(blockKey(block));
+    }
+
+    private boolean isGuardedOrInside(Block block) {
+        return isGuardedBlock(block)
+                || (activeDungeon != null && isInsideWasteland(activeDungeon, block.getLocation()));
     }
 
     private boolean isProtectedDungeonBlock(DungeonSession session, Block block) {

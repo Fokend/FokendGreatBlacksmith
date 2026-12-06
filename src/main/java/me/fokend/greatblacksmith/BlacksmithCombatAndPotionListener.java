@@ -1,6 +1,7 @@
 package me.fokend.greatblacksmith;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import net.kyori.adventure.text.Component;
@@ -74,11 +75,24 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
     private final Map<UUID, Long> warhammerSlamCooldowns = new HashMap<>();
     private final Map<UUID, Long> vulcanSteamCooldowns = new HashMap<>();
     private final Map<UUID, Long> titanDraughtCooldowns = new HashMap<>();
+    private boolean reflectingVulcan;
 
     public BlacksmithCombatAndPotionListener(FokendGreatBlacksmith plugin) {
         this.plugin = plugin;
         this.specialItemKey = new NamespacedKey(plugin, "blacksmith_special");
         this.customPotionCooldownKey = new NamespacedKey(plugin, "potion_cd_seconds");
+        // Кулдауны и дебаффы НЕ сбрасываются при выходе (иначе перезаход обходит их);
+        // вместо этого раз в минуту удаляются только истёкшие записи, чтобы карты не росли.
+        plugin.getServer().getScheduler().runTaskTimer(plugin, this::purgeExpired, 1200L, 1200L);
+    }
+
+    private void purgeExpired() {
+        long now = System.currentTimeMillis();
+        for (Map<UUID, Long> map : List.of(potionCooldowns, maceWindCooldowns, maceSlamCooldowns, grappleCooldowns,
+                grappleFallImmunity, groundedUntil, slagBurnUntil, anvilTotemCooldowns, warhammerSlamCooldowns,
+                vulcanSteamCooldowns, titanDraughtCooldowns)) {
+            map.values().removeIf(until -> until <= now);
+        }
     }
 
     public void clearAll() {
@@ -97,18 +111,8 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        UUID id = event.getPlayer().getUniqueId();
-        potionCooldowns.remove(id);
-        maceWindCooldowns.remove(id);
-        maceSlamCooldowns.remove(id);
-        grappleCooldowns.remove(id);
-        grappleFallImmunity.remove(id);
-        groundedUntil.remove(id);
-        slagBurnUntil.remove(id);
-        anvilTotemCooldowns.remove(id);
-        warhammerSlamCooldowns.remove(id);
-        vulcanSteamCooldowns.remove(id);
-        titanDraughtCooldowns.remove(id);
+        // Намеренно ничего не удаляем: все значения — моменты истечения, их чистит purgeExpired().
+        // Удаление здесь позволяло сбросить кулдауны зелий/тотема/молота простым перезаходом.
     }
 
     private String getSpecialId(ItemStack item) {
@@ -318,10 +322,17 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
             } else if ("vulcan_shield".equals(getSpecialId(victim.getInventory().getItemInMainHand()))) {
                 activeShield = victim.getInventory().getItemInMainHand();
             }
-            if (activeShield != null && event.getDamager() instanceof LivingEntity damager) {
+            if (activeShield != null && !reflectingVulcan && event.getDamager() instanceof LivingEntity damager) {
                 double originalDamage = event.getDamage();
                 double reflectDamage = Math.max(3.0D, originalDamage * 0.40D);
-                damager.damage(reflectDamage, victim);
+                // Защита от рекурсии: отражённый урон вызывает этот же обработчик (например, если
+                // атакующий тоже блокирует щитом Вулкана) — повторно не отражаем.
+                reflectingVulcan = true;
+                try {
+                    damager.damage(reflectDamage, victim);
+                } finally {
+                    reflectingVulcan = false;
+                }
                 damager.setFireTicks(80);
                 damager.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 60, 0));
                 Location hitLoc = victim.getLocation().add(0, 1.0, 0);
