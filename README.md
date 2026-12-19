@@ -1,175 +1,121 @@
-
+**Русский** | [English](docs/README.en.md) | [Қазақша](docs/README.kk.md) | [Español](docs/README.es.md)
 
 # FokendGreatBlacksmith
 
-A lightweight, event-driven PaperMC dungeon and progression plugin for **Paper 1.21.11** (Java 21). Combines an automated arena event cycle, persistent terrain rollback, wave difficulty scaling, PDC-backed custom weaponry, and an uncapped anvil upgrade pipeline.
+![Paper 1.21.11](https://img.shields.io/badge/Paper-1.21.11-blue)
+![Java 21](https://img.shields.io/badge/Java-21-orange)
+![License: MIT](https://img.shields.io/badge/License-MIT-green)
+
+Событийный данж-плагин для **Paper 1.21.11** (Java 21): автоматический цикл арены Великого Кузнеца, откат ландшафта после события, масштабируемые волны мобов, торговец **Житак**, уникальное снаряжение на базе PDC и наковальня, снимающая ванильный потолок зачарований.
 
 ---
 
-## Technical Overview
+## Жизненный цикл события
 
-* **Engine:** PaperMC API (`1.21.11-R0.1-SNAPSHOT`)
-* **Java Version:** OpenJDK 21
-* **Data Storage:** PersistentDataContainer (PDC) for custom item identification and core tags
-* **Rollback Engine:** In-memory block state cache (`BlockStateSnapshot`) with async restore on cycle termination
-* **Event Loop:** BukkitScheduler-driven state machine
+Данж запускается автоматически по расписанию или командой администратора и проходит через конечный автомат состояний:
 
----
-
-## State Machine & Event Lifecycle
-
-The dungeon operates autonomously on a configurable hourly scheduler (`dungeon.interval-ticks`).
-
-```
-[IDLE / WAITING] 
-       │ (Player enters trigger radius / admin force)
+```text
+[IDLE / ОЖИДАНИЕ]
+       │ (вход игрока в радиус / ручной спавн)
        ▼
-  [COUNTDOWN]  ─── 5s title countdown + sound cues
+  [COUNTDOWN]  ─── обратный отсчёт и звуковые сигналы
        │
        ▼
-    [WAVES]    ─── Mob spawning + dynamic HP/damage scaling
+    [WAVES]    ─── волны мобов с масштабированием ХП и урона
        │
    ┌───┴────────────────────────┐
    ▼                            ▼
 [REWARD]                     [FAILED]
-3-minute extraction window   1-minute cleanup timer
-Zhitak merchant active       Zero reward drops
+Окно выдачи наград           Таймер очистки
+Лавка торговца Житака        Награды не выпадают
    │                            │
    └───────────┬────────────────┘
                ▼
            [ROLLBACK]
-Restores blocks, tile entities, clears stray mobs
-
+Восстановление блоков и удаление мобов
 ```
 
-### Region Protection & Rollback
-
-While in `COUNTDOWN`, `WAVES`, or `REWARD` states:
-
-* Block placement/breaking by non-admin players is cancelled.
-* Explosion damage (`BlockExplodeEvent`, `EntityExplodeEvent`) is intercepted; blocks are tracked rather than destroyed.
-* Fire spread and liquid flow outside the designated bounding box are suppressed.
-* Upon transition to `ROLLBACK`, cached original block states and tile data are restored sequentially to minimize single-tick server lag.
+Во время активных фаз (`COUNTDOWN`, `WAVES`, `REWARD`) строительство/ломание игроками, взрывы и распространение огня/жидкостей в области арены перехватываются, а по завершении исходный ландшафт восстанавливается из снимка состояний блоков.
 
 ---
 
-## Custom Items & Combat System
+## Кастомные предметы
 
-Items are tagged via NamespacedKeys to prevent conflicts with vanilla survival mechanics.
+Предметы помечаются через `PersistentDataContainer` (PDC) и не конфликтуют с ванильным выживанием:
 
-| Item ID | Base Material | Mechanics / Special Attributes |
-| --- | --- | --- |
-| `FORGE_WARHAMMER` | `NETHERITE_AXE` | -15% Attack Speed, +4 Attack Damage. Critical strikes trigger a 3-block seismic shockwave (AOE stun + knockup). |
-| `VULCAN_SHIELD` | `SHIELD` | Blocking melee attacks builds *Heat Stacks* (max 5). Releasing block at max stacks triggers an explosion that ignites attackers. |
-| `SLAG_CROSSBOW` | `CROSSBOW` | Converts standard arrows into explosive Slag Bolts. Deals 120% kinetic damage and leaves a 4-second molten puddle. |
-| `BLACKSMITH_BLADE` | `NETHERITE_SWORD` | Deals +25% bonus damage against armored enemies. Grants permanent fire immunity while held. |
-| `BLACKSMITH_ARMOR` | `NETHERITE_SET` | **Full Set Bonus:** Complete immunity to magma/lava damage, 25% anvil repair cost reduction, and passive Resistance I inside active dungeons. |
-| `SLAG_GRAPPLE` | `FISHING_ROD` | Hooks terrain to pull the user forward (10s cooldown). Pulls mobs toward the player if hooked directly. |
-| `ANVIL_TOTEM` | `TOTEM_OF_UNDYING` | On lethal hit: grants Absorption IV, Regeneration II, and drops an anvil projectile directly onto the killer. |
-| `MACE_STICK` | `STICK` | Lightweight blunt weapon. High knockback factor with 15% armor penetration chance. |
-| `SPAWNER_BOAT` | `OAK_BOAT` | Utility vessel capable of holding and relocating vanilla spawners when used with proper permissions. |
-| `TITAN_DRAUGHT` | `POTION` | Grants Resistance II, Strength II, and Slowness I for 45 seconds. |
-| `SLAG_POTION` | `SPLASH_POTION` | Spawns a lingering magma pool (`AREA_EFFECT_CLOUD`) dealing continuous fire damage over 6 seconds. |
-
----
-
-## Anvil Enchantment Uncapper & Cores
-
-The plugin overrides `PrepareAnvilEvent` and `AnvilRepairEvent` to bypass the vanilla enchantment level cap (e.g., Sharpness VI–X, Protection V–VIII) using custom catalysts called **Cores**.
-
-### Core Types
-
-* **Orange Core (`ORANGE_CORE`):** Boosts Nether/Fire enchantments beyond limits (*Fire Aspect, Flame, Blast Protection*).
-* **Purple Core (`PURPLE_CORE`):** Uncaps Arcane and Utility enchantments (*Fortune, Looting, Unbreaking, Efficiency*).
-* **Green Core (`GREEN_CORE`):** Expands Defensive and Environmental stats (*Protection, Projectile Protection, Feather Falling*).
-* **Master Core (`MASTER_CORE`):** Universal catalyst. Guarantees 100% anvil combination success and bypasses the *"Too Expensive!"* repair limit completely.
+| ID предмета | Базовый материал | Описание |
+|---|---|---|
+| `forge_warhammer` | `NETHERITE_AXE` | Молот Кузни: повышенный урон, критические удары вызывают сейсмическую волну по области. |
+| `vulcan_shield` | `SHIELD` | Щит Вулкана: блокирование накапливает заряды жара; выпуск на максимуме поджигает и отбрасывает врагов. |
+| `slag_crossbow` | `CROSSBOW` | Шлаковый арбалет: превращает стрелы во взрывные болты, оставляющие расплавленную лужу. |
+| `blacksmith_blade` | `NETHERITE_SWORD` | Клинок Кузнеца: повышенный урон по бронированным целям и защита от огня. |
+| `blacksmith_helmet` / `chestplate` / `boots` | Незеритовая броня | Броня Кузнеца: защита от лавы/магмы и бонусы внутри данжа. |
+| `slag_grapple` | `FISHING_ROD` | Шлаковый крюк: притягивает игрока к блокам или подтягивает мобов. |
+| `anvil_totem` | `TOTEM_OF_UNDYING` | Тотем Наковальни: при летальном ударе спасает владельца и роняет наковальню на атакующего. |
+| `mace_stick` | `STICK` | Палка-Булава: лёгкое ударное оружие с сильным отбрасыванием. |
+| `spawner_boat` | `OAK_BOAT` | Лодка-спавнер: утилити-предмет для переноса спавнеров. |
+| `titan_draught` | `POTION` | Напиток Титана: Сопротивление II, Сила II и Замедление I. |
+| `slag_potion` | `SPLASH_POTION` | Шлаковое зелье: создаёт область расплавленной магмы с периодическим уроном огнём. |
 
 ---
 
-## Merchant NPC: Zhitak
+## Овер-лимитная наковальня и ядра
 
-Once a dungeon successfully reaches the `REWARD` state, the merchant **Zhitak** spawns at the arena center.
+Плагин расширяет работу наковальни, позволяя поднимать уровень зачарований выше ванильных ограничений с помощью ядер:
 
-* Trades are randomized per cycle using a weighted loot table (`trades.yml`).
-* Accepts raw dungeon drops (Slag, Broken Core Shards, Refined Scrap) in exchange for custom books, cores, and gear.
-* Unused merchant instances despawn strictly when the 3-minute reward timer expires.
-
----
-
-## Configuration Preview
-
-```yaml
-dungeon:
-  auto-spawn: true
-  interval-minutes: 60
-  countdown-seconds: 5
-  reward-duration-seconds: 180
-  failed-cleanup-seconds: 60
-  
-scaling:
-  base-wave-count: 3
-  extra-waves-per-player: 1
-  health-multiplier-per-player: 0.15 # +15% mob HP per additional player
-
-anvil:
-  bypass-too-expensive: true
-  max-enchant-level: 10
-  break-chance-on-fail: 0.10
-
-protection:
-  prevent-block-break: true
-  prevent-block-place: true
-  prevent-explosions: true
-
-```
+- **`cb_orange`** — Оранжевое ядро (огненные и взрывные чары).
+- **`cb_purple`** — Фиолетовое ядро (утилити-чары: удача, добыча, прочность, эффективность).
+- **`cb_green`** — Зелёное ядро (защитные чары).
+- **`cb_master`** — Мастер-ядро (универсальный катализатор, обходит ограничение «Слишком дорого!»).
 
 ---
 
-## Commands & Permissions
+## Торговец Житак
 
-### Commands
-
-| Command | Arguments | Permission | Description |
-| --- | --- | --- | --- |
-| `/blacksmith` | `status` | `greatblacksmith.use` | Displays current dungeon state and time to next event |
-| `/blacksmith` | `spawn [x y z]` | `greatblacksmith.admin` | Forces a dungeon spawn at target/current location |
-| `/blacksmith` | `stop [force]` | `greatblacksmith.admin` | Stops the active event and triggers instant rollback |
-| `/blacksmith` | `shop` | `greatblacksmith.admin` | Opens Zhitak's current trade inventory manually |
-| `/blacksmith` | `givecore <player> <type> [amount]` | `greatblacksmith.admin` | Grants upgrade cores (`orange`, `purple`, `green`, `master`) |
-| `/blacksmith` | `giveitem <player> <item_id> [amount]` | `greatblacksmith.admin` | Gives specified custom weapon, armor, or tool |
-| `/blacksmith` | `givebook <player> <enchant> <level>` | `greatblacksmith.admin` | Generates a book with uncapped enchantment levels |
-
-### Permissions
-
-* `greatblacksmith.use` — Basic access to `/blacksmith status` (Default: `true`).
-* `greatblacksmith.admin` — Full administrative control, spawning, and item issuance (Default: `op`).
+При успешном прохождении волн в центре арены появляется торговец **Житак**:
+- Обменивает добычу из данжа на редкие книги, ядра и кастомное снаряжение.
+- Исчезает автоматически после окончания окна наград.
 
 ---
 
-## Compilation
+## Требования и установка
 
-Build the `.jar` using Gradle and JDK 21:
+- **Платформа:** Paper `1.21.11` (`api-version: 1.21`)
+- **Java:** 21
+- **Готовая сборка:** [`releases/FokendGreatBlacksmith-1.2.2.jar`](releases/FokendGreatBlacksmith-1.2.2.jar)
+
+1. Скопируйте `.jar` из `releases/` в папку `plugins/` сервера.
+2. Перезапустите сервер и при необходимости проверьте статус командой `/blacksmith status`.
+
+---
+
+## Команды и права
+
+Псевдонимы: `/greatblacksmith`, `/kuznec`.
+
+| Команда | Права | Описание |
+|---|---|---|
+| `/blacksmith status` | `greatblacksmith.admin` | Текущее состояние данжа и таймер |
+| `/blacksmith spawn` / `here` | `greatblacksmith.admin` | Принудительно заспавнить данж (случайно или в точке игрока) |
+| `/blacksmith stop` | `greatblacksmith.admin` | Остановить активное событие и запустить откат |
+| `/blacksmith shop` / `shopcheck` | `greatblacksmith.admin` | Открыть или проверить лавку торговца Житака |
+| `/blacksmith givecore <cb_orange\|cb_purple\|cb_green\|cb_master>` | `greatblacksmith.admin` | Выдать ядро улучшения |
+| `/blacksmith giveitem <item_id>` | `greatblacksmith.admin` | Выдать кастомный предмет данжа |
+| `/blacksmith givebook <enchant> <level>` | `greatblacksmith.admin` | Выдать книгу с овер-лимитным зачарованием |
+
+---
+
+## Сборка из исходников
 
 ```bash
-# Clone the repository
-git clone https://github.com/fokend/FokendGreatBlacksmith.git
-cd FokendGreatBlacksmith
-
-# Run build task
 ./gradlew clean build
-
 ```
 
-The compiled output will be located in:
-
-```
-build/libs/FokendGreatBlacksmith-1.0.0.jar
-
-```
+Собранный `.jar` появится в `build/libs/`.
 
 ---
 
-## Developer / Author
+## Лицензия и авторы
 
-* **Author:** Fokend       Idea:SpIIdraNer 
-* **Target Environment:** PaperMC 1.21.11 / Purpur / Folia (single-threaded scheduler mode)
+Распространяется под лицензией [MIT](LICENSE).  
+Автор: **Fokend** · Идея: **SpIIdraNer**.
