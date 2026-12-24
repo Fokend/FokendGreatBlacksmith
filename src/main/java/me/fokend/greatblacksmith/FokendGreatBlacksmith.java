@@ -1942,6 +1942,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         if (!entityInWasteland && !damagerInWasteland) return;
 
         if (event.getDamager() instanceof Player attacker) {
+            if (attacker.isOp()) return;
             ItemStack weapon = attacker.getInventory().getItemInMainHand();
             if (isBlockedMaceOrSpear(weapon)) {
                 event.setCancelled(true);
@@ -1951,6 +1952,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
                 return;
             }
         } else if (event.getDamager() instanceof Trident trident) {
+            if (trident.getShooter() instanceof Player shooter && shooter.isOp()) return;
             ItemStack item = trident.getItemStack();
             if (!isFrostSpear(item)) {
                 event.setCancelled(true);
@@ -1967,6 +1969,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
     public void onWastelandWeaponInteract(PlayerInteractEvent event) {
         if (activeDungeon == null) return;
         Player player = event.getPlayer();
+        if (player.isOp()) return;
         if (!isInsideWasteland(activeDungeon, player.getLocation())) return;
 
         ItemStack held = event.getItem();
@@ -1983,6 +1986,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         if (activeDungeon == null) return;
         Projectile proj = event.getEntity();
         if (!(proj.getShooter() instanceof Player player)) return;
+        if (player.isOp()) return;
         if (!isInsideWasteland(activeDungeon, player.getLocation())
                 && !isInsideWasteland(activeDungeon, proj.getLocation())) return;
 
