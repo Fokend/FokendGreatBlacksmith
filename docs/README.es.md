@@ -4,7 +4,7 @@
 
 ![Paper 1.21.11](https://img.shields.io/badge/Paper-1.21.11-blue)
 ![Java 21](https://img.shields.io/badge/Java-21-orange)
-![License: MIT](https://img.shields.io/badge/License-MIT-green)
+![All Rights Reserved](https://img.shields.io/badge/License-All%20Rights%20Reserved-red)
 
 Plugin de mazmorra y progresión orientado a eventos para **Paper 1.21.11** (Java 21). Combina un ciclo automático de arena del Gran Herrero, restauración del terreno (rollback), oleadas escalables de mobs, el mercader **Zhitak**, equipo personalizado con PDC y un sistema de yunque sin límite de nivel de encantamientos.
 
@@ -117,5 +117,6 @@ El archivo `.jar` compilado se genera en `build/libs/`.
 
 ## Licencia y créditos
 
-Distribuido bajo la licencia [MIT](../LICENSE).  
+© 2026 **Fokend**. [Todos los derechos reservados](../LICENSE).  
+El uso, la copia, la modificación y la distribución requieren permiso escrito del autor. La distribución con otro nombre dará lugar a acciones legales.  
 Autor: **Fokend** · Idea: **SpIIdraNer**.

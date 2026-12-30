@@ -4,7 +4,7 @@
 
 ![Paper 1.21.11](https://img.shields.io/badge/Paper-1.21.11-blue)
 ![Java 21](https://img.shields.io/badge/Java-21-orange)
-![License: MIT](https://img.shields.io/badge/License-MIT-green)
+![All Rights Reserved](https://img.shields.io/badge/License-All%20Rights%20Reserved-red)
 
 **Paper 1.21.11** (Java 21) үшін жасалған оқиғалық данж плагині: Ұлы Ұста аренасының автоматты циклі, оқиғадан кейінгі жер бедерін қалпына келтіру (rollback), моб толқындары, **Житак** саудагері, PDC негізіндегі бірегей жабдықтар және ванильді шектен асатын төс жүйесі.
 
@@ -117,5 +117,6 @@
 
 ## Лицензия және авторлар
 
-[MIT лицензиясы](../LICENSE) бойынша таратылады.  
+© 2026 **Fokend**. [Барлық құқықтар қорғалған](../LICENSE).  
+Плагинді пайдалану, көшіру, өзгерту және тарату үшін автордың жазбаша рұқсаты қажет. Басқа атпен тарату сотқа шағымдануға әкеледі.  
 Автор: **Fokend** · Идея: **SpIIdraNer**.

@@ -4,7 +4,7 @@
 
 ![Paper 1.21.11](https://img.shields.io/badge/Paper-1.21.11-blue)
 ![Java 21](https://img.shields.io/badge/Java-21-orange)
-![License: MIT](https://img.shields.io/badge/License-MIT-green)
+![All Rights Reserved](https://img.shields.io/badge/License-All%20Rights%20Reserved-red)
 
 An event-driven arena dungeon and progression plugin for **Paper 1.21.11** (Java 21). Combines an automated Great Blacksmith event cycle, terrain rollback, scaling mob waves, the **Zhitak** reward merchant, PDC-tagged custom gear, and an uncapped anvil upgrade pipeline.
 
@@ -117,5 +117,6 @@ The output JAR is created in `build/libs/`.
 
 ## License & Credits
 
-Licensed under the [MIT License](../LICENSE).  
+© 2026 **Fokend**. [All Rights Reserved](../LICENSE).  
+Use, copying, modification and distribution require written permission from the author. Distribution under another name will lead to legal action.  
 Author: **Fokend** · Concept: **SpIIdraNer**.
