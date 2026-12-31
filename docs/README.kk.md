@@ -82,9 +82,9 @@
 
 - **Платформа:** Paper `1.21.11` (`api-version: 1.21`)
 - **Java:** 21
-- **Дайын жинақ:** [`releases/FokendGreatBlacksmith-1.2.2.jar`](../releases/FokendGreatBlacksmith-1.2.2.jar)
+- **Дайын жинақ:** [GitHub Releases](https://github.com/Fokend/FokendGreatBlacksmith/releases/latest)
 
-1. `releases/` қалтасынан `.jar` файлын сервердің `plugins/` қалтасына көшіріңіз.
+1. [Releases](https://github.com/Fokend/FokendGreatBlacksmith/releases/latest) қалтасынан `.jar` файлын сервердің `plugins/` қалтасына көшіріңіз.
 2. Серверді қайта іске қосып, `/blacksmith status` арқылы тексеріңіз.
 
 ---

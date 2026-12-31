@@ -82,9 +82,9 @@ When waves are cleared, **Zhitak** spawns at the center of the arena:
 
 - **Platform:** Paper `1.21.11` (`api-version: 1.21`)
 - **Java:** 21
-- **Release JAR:** [`releases/FokendGreatBlacksmith-1.2.2.jar`](../releases/FokendGreatBlacksmith-1.2.2.jar)
+- **Release JAR:** [GitHub Releases](https://github.com/Fokend/FokendGreatBlacksmith/releases/latest)
 
-1. Copy the JAR from `releases/` into your server's `plugins/` folder.
+1. Copy the JAR from [Releases](https://github.com/Fokend/FokendGreatBlacksmith/releases/latest) into your server's `plugins/` folder.
 2. Restart the server and verify with `/blacksmith status`.
 
 ---

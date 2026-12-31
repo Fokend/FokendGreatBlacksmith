@@ -82,9 +82,9 @@
 
 - **Платформа:** Paper `1.21.11` (`api-version: 1.21`)
 - **Java:** 21
-- **Готовая сборка:** [`releases/FokendGreatBlacksmith-1.2.2.jar`](releases/FokendGreatBlacksmith-1.2.2.jar)
+- **Готовая сборка:** [GitHub Releases](https://github.com/Fokend/FokendGreatBlacksmith/releases/latest)
 
-1. Скопируйте `.jar` из `releases/` в папку `plugins/` сервера.
+1. Скопируйте `.jar` из [Releases](https://github.com/Fokend/FokendGreatBlacksmith/releases/latest) в папку `plugins/` сервера.
 2. Перезапустите сервер и при необходимости проверьте статус командой `/blacksmith status`.
 
 ---

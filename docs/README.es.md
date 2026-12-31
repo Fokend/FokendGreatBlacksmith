@@ -82,9 +82,9 @@ Al superar las oleadas, **Zhitak** aparece en el centro de la arena:
 
 - **Plataforma:** Paper `1.21.11` (`api-version: 1.21`)
 - **Java:** 21
-- **Versión compilada:** [`releases/FokendGreatBlacksmith-1.2.2.jar`](../releases/FokendGreatBlacksmith-1.2.2.jar)
+- **Versión compilada:** [GitHub Releases](https://github.com/Fokend/FokendGreatBlacksmith/releases/latest)
 
-1. Copia el `.jar` desde `releases/` a la carpeta `plugins/` del servidor.
+1. Copia el `.jar` desde [Releases](https://github.com/Fokend/FokendGreatBlacksmith/releases/latest) a la carpeta `plugins/` del servidor.
 2. Reinicia el servidor y comprueba el estado con `/blacksmith status`.
 
 ---
