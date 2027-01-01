@@ -35,12 +35,8 @@ import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.Plugin;
 
-/**
- * Обработчик овер-лимитных зачарований (книги Прочность IV, Острота VI, Защита V и т.д.)
- * и Кузнечных Ядер (включая Кузнечное Ядро Мастера 25% со страховкой прочности).
- */
+// наковальня. я её ненавижу и она меня тоже
 public final class AnvilOverlevelListener implements Listener {
-
     private final FokendGreatBlacksmith plugin;
     private final NamespacedKey coreIdKey;
     private final NamespacedKey specialItemKey;
@@ -75,10 +71,7 @@ public final class AnvilOverlevelListener implements Listener {
         bookPlans.clear();
     }
 
-    // =========================================================================
-    // HARD CAPS CONFIGURATION (BOOKS vs CORES)
-    // =========================================================================
-
+    // потолок для книг. без него один тип сделал остроту 40 и ушёл радостный
     public static int getBookCap(Enchantment enchant) {
         if (enchant.equals(Enchantment.SHARPNESS)) return 6;
         if (enchant.equals(Enchantment.PROTECTION)) return 5;
@@ -97,10 +90,10 @@ public final class AnvilOverlevelListener implements Listener {
         if (enchant.equals(Enchantment.AQUA_AFFINITY)) return 2;
         if (enchant.equals(Enchantment.QUICK_CHARGE)) return 4;
         if (enchant.equals(Enchantment.PIERCING)) return 5;
-        // Все остальные чары (Mending, Silk Touch и т.д.) остаются на ванильном лимите
         return enchant.getMaxLevel();
     }
 
+    // а это потолок для ядер, он другой. почему? потому что
     public static int getCoreCap(Enchantment enchant) {
         if (enchant.equals(Enchantment.SHARPNESS)) return 7;
         if (enchant.equals(Enchantment.PROTECTION)) return 6;
@@ -119,11 +112,11 @@ public final class AnvilOverlevelListener implements Listener {
         if (enchant.equals(Enchantment.AQUA_AFFINITY)) return 3;
         if (enchant.equals(Enchantment.QUICK_CHARGE)) return 5;
         if (enchant.equals(Enchantment.PIERCING)) return 6;
-        // Одноуровневые чары (Mending, Silk Touch, Infinity и т.д.) повышать бессмысленно
         if (enchant.getMaxLevel() <= 1) return enchant.getMaxLevel();
         return enchant.getMaxLevel() + 1;
     }
 
+    // сколько стоит уровень. цифры с потолка, но с хорошего
     private static int getWeightPerLevel(Enchantment enchant) {
         if (enchant.equals(Enchantment.SHARPNESS) || enchant.equals(Enchantment.PROTECTION)) return 4;
         if (enchant.equals(Enchantment.POWER) || enchant.equals(Enchantment.FEATHER_FALLING)) return 3;
@@ -136,10 +129,6 @@ public final class AnvilOverlevelListener implements Listener {
         return 3;
     }
 
-    // =========================================================================
-    // PREPARE ANVIL EVENT (CORES + OVER-LEVELED BOOKS/ITEMS)
-    // =========================================================================
-
     @EventHandler(priority = EventPriority.HIGH)
     public void onPrepareAnvil(PrepareAnvilEvent event) {
         HumanEntity viewer = event.getView().getPlayer();
@@ -151,7 +140,6 @@ public final class AnvilOverlevelListener implements Listener {
         String firstCore = getUpgradeCoreId(first);
         String secondCore = getUpgradeCoreId(second);
 
-        // 1. Check if either slot contains an Upgrade Core
         if (firstCore != null || secondCore != null) {
             bookPlans.remove(viewerId);
             handlePrepareCore(event, viewerId, first, second, firstCore, secondCore);
@@ -160,7 +148,6 @@ public final class AnvilOverlevelListener implements Listener {
 
         corePlans.remove(viewerId);
 
-        // 2. Check if over-leveled enchantments are involved in slot 0 or slot 1
         handlePrepareOverlevelBookOrMerge(event, viewerId, first, second);
     }
 
@@ -240,7 +227,6 @@ public final class AnvilOverlevelListener implements Listener {
             }
         }
 
-        // Only override vanilla anvil when custom/over-leveled enchantments are present or created
         if (!hasOverlevelInput && !producesOverlevelCombine) {
             bookPlans.remove(viewerId);
             return;
@@ -264,7 +250,6 @@ public final class AnvilOverlevelListener implements Listener {
             }
 
             int bookCap = getBookCap(ench);
-            // Книга с уровнем выше Hard Cap (например Острота X) не должна обходить лимит
             lvl2 = Math.min(lvl2, Math.max(bookCap, ench.getMaxLevel()));
             int newLevel;
             if (lvl1 == 0) {
@@ -274,7 +259,6 @@ public final class AnvilOverlevelListener implements Listener {
             } else if (lvl1 == lvl2 && lvl1 < bookCap) {
                 newLevel = lvl1 + 1;
             } else {
-                // Preserve existing higher level (e.g. Sharpness VII from Core when adding Unbreaking IV book)
                 newLevel = lvl1;
             }
 
@@ -286,7 +270,6 @@ public final class AnvilOverlevelListener implements Listener {
             }
         }
 
-        // Also handle durability repair if combining two identical damageable items
         ItemStack result = first.clone();
         result.setAmount(1);
         ItemMeta meta = result.getItemMeta();
@@ -308,8 +291,6 @@ public final class AnvilOverlevelListener implements Listener {
         }
 
         AnvilView view = event.getView();
-        // Имя берём из ванильного результата: клиент всегда присылает renameText (даже ванильное
-        // название предмета), и ручное сравнение переименовывало бы каждый предмет.
         ItemStack vanillaResult = event.getResult();
         if (vanillaResult != null && vanillaResult.hasItemMeta()) {
             Component vanillaName = vanillaResult.getItemMeta().displayName();
@@ -341,10 +322,6 @@ public final class AnvilOverlevelListener implements Listener {
 
         bookPlans.put(viewerId, new BookPlan(first.clone(), second.clone(), result.clone(), finalCost));
     }
-
-    // =========================================================================
-    // INVENTORY CLICK EVENT (RESULT EXTRACTION FOR CORES & OVER-LEVELED BOOKS)
-    // =========================================================================
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onAnvilResultClick(InventoryClickEvent event) {
@@ -426,6 +403,7 @@ public final class AnvilOverlevelListener implements Listener {
         player.updateInventory();
     }
 
+    // тут чувак забирает книгу, а я молюсь
     private void handleTakeBookResult(InventoryClickEvent event, Player player, AnvilInventory inventory, BookPlan plan) {
         event.setCancelled(true);
         UUID viewerId = player.getUniqueId();
@@ -472,10 +450,7 @@ public final class AnvilOverlevelListener implements Listener {
         bookPlans.remove(id);
     }
 
-    // =========================================================================
-    // ROLL OUTCOME & HELPER METHODS
-    // =========================================================================
-
+    // кубик. первая неудача на мастер ядре прощается, но ОДИН раз, метка на предмете
     private CoreOutcome rollCoreOutcome(CorePlan plan) {
         ItemStack target = plan.targetSlot() == 0 ? plan.first() : plan.second();
         ItemMeta meta = target.getItemMeta();
@@ -507,8 +482,6 @@ public final class AnvilOverlevelListener implements Listener {
             return new CoreOutcome(upgraded, true, false, false, selected, newLevel);
         }
 
-        // Кузнечная страховка Ядра Мастера: ПЕРВАЯ неудача на конкретном предмете полностью прощается —
-        // прочность не теряется и предмет не ломается. Сейв одноразовый (метка в PDC предмета).
         if ("cb_master".equals(plan.coreId())
                 && !meta.getPersistentDataContainer().has(masterSaveUsedKey, PersistentDataType.BYTE)) {
             ItemStack saved = target.clone();
@@ -560,6 +533,7 @@ public final class AnvilOverlevelListener implements Listener {
         return null;
     }
 
+    // если стоит плагин на леги, пусть он и мучается. вдвоём они кидали бы кубик два раза
     private boolean shouldHandleCoreHere(String coreId) {
         if (coreId == null) return false;
         if ("cb_master".equals(coreId)) return true;
@@ -605,7 +579,6 @@ public final class AnvilOverlevelListener implements Listener {
             }
         }
 
-        // Mirror over-leveled enchantments into PDC TAG_CONTAINER for persistence/audit
         PersistentDataContainer rootPdc = meta.getPersistentDataContainer();
         PersistentDataContainer overPdc = rootPdc.getAdapterContext().newPersistentDataContainer();
         for (Map.Entry<Enchantment, Integer> e : enchants.entrySet()) {
@@ -656,6 +629,7 @@ public final class AnvilOverlevelListener implements Listener {
         return uses != null ? uses : 0;
     }
 
+    // есть куда положить? нет? ну и иди отсюда
     private boolean hasOutputSpace(Player player, InventoryClickEvent event) {
         if (event.isShiftClick()) return player.getInventory().firstEmpty() != -1;
         ItemStack cursor = event.getCursor();
