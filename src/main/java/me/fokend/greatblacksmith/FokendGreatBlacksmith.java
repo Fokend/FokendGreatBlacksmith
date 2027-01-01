@@ -111,17 +111,16 @@ import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.Vector;
 import org.jetbrains.annotations.NotNull;
 
+// 2400 строк в одном файле. да, надо разбить. нет, не сегодня
 public final class FokendGreatBlacksmith extends JavaPlugin implements Listener, CommandExecutor, TabCompleter {
-
-    private static final long SPAWN_INTERVAL_MILLIS = 60L * 60L * 1000L; // 1 hour
-    private static final long WAITING_START_DELAY_MILLIS = 5_000L;       // 5 sec after first player enters
-    private static final long FAILED_DESPAWN_MILLIS = 60_000L;           // 1 minute on failure
-    private static final long REWARD_SHOP_MILLIS = 3L * 60L * 1000L;     // 3 minutes for shopping
+    private static final long SPAWN_INTERVAL_MILLIS = 60L * 60L * 1000L;
+    private static final long WAITING_START_DELAY_MILLIS = 5_000L;
+    private static final long FAILED_DESPAWN_MILLIS = 60_000L;
+    private static final long REWARD_SHOP_MILLIS = 3L * 60L * 1000L;
     private static final long UNCLAIMED_TIMEOUT_MILLIS = 50L * 60L * 1000L;
 
-    // Параметры пакетной (batch) постройки и отката арены: не более N блоков и не более X мс за тик
     private static final int BATCH_MAX_OPS_PER_TICK = 3000;
-    private static final long BATCH_BUDGET_NANOS = 4_000_000L; // 4 мс из 50 мс тика
+    private static final long BATCH_BUDGET_NANOS = 4_000_000L;
     private static final int SEARCH_ATTEMPTS = 25;
 
     private static final int WASTELAND_RADIUS = 24;
@@ -142,7 +141,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
     private volatile boolean shuttingDown;
     private boolean searchingDungeon;
     private final List<RestoreJob> restoreJobs = new ArrayList<>();
-    /** Ключи блоков арены, которые ещё откатываются: защищены от ломания/поршней/взрывов до конца отката. */
     private final Set<String> restoringKeys = new HashSet<>();
     private final Map<Material, BlockData> blockDataCache = new EnumMap<>(Material.class);
 
@@ -150,12 +148,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
 
     private record PendingBlock(int x, int y, int z, BlockData data, PlaceMode mode) {}
 
-    /**
-     * Пошаговый откат арены: фаза 0 — убрать хрупкие блоки, 1 — вернуть BlockData и сразу TileState того же блока.
-     * TileState применяется в том же шаге, что и BlockData: иначе между тиками восстановленный пустой контейнер
-     * можно сломать, а затем откат вернул бы его уже с содержимым (дюп). Пока откат идёт, все его блоки
-     * защищены через {@link #restoringKeys}.
-     */
     private static final class RestoreJob {
         final DungeonSession session;
         final List<Map.Entry<Location, BlockData>> entries;
@@ -172,7 +164,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
             this.keys = keys;
         }
 
-        /** @return true, когда откат полностью завершён */
         boolean step(long deadlineNanos, int maxOps) {
             int ops = 0;
             while (ops < maxOps && System.nanoTime() < deadlineNanos) {
@@ -191,7 +182,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
                         tile.update(true, false);
                     }
                 } else if (phase == 2) {
-                    // Страховка: снапшоты, для которых не нашлось записи BlockData
                     for (BlockState tile : tiles.values()) {
                         tile.update(true, false);
                     }
@@ -290,7 +280,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
             cleanupDungeon(activeDungeon, false);
             activeDungeon = null;
         }
-        // Планировщик после отключения недоступен — дорабатываем откат синхронно, чтобы не оставить арену в мире
         drainRestoreJobs();
         if (anvilListener != null) {
             anvilListener.clearAll();
@@ -300,6 +289,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         }
     }
 
+    // сердце данжа. тикает раз в секунду, если остановится то всё
     private void tickDungeonSystem() {
         long now = System.currentTimeMillis();
 
@@ -314,7 +304,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         }
 
         DungeonSession session = activeDungeon;
-        if (session.building) return; // арена ещё строится по тикам
+        if (session.building) return;
         updateBossBarViewers(session);
 
         switch (session.state) {
@@ -369,13 +359,11 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
 
             case WAVES -> {
                 List<Player> inside = getValidPlayersOnWasteland(session);
-                // Проигрыш считается ТОЛЬКО когда в зоне данжа не осталось игроков
                 if (inside.isEmpty()) {
                     triggerFailure(session, "в зоне данжа не осталось игроков");
                     return;
                 }
 
-                // Add any new players who entered the wasteland mid-fight and scale total waves up if needed
                 for (Player p : inside) {
                     if (session.participants.add(p.getUniqueId())) {
                         int recalculatedWaves = calculateTotalWaves(session.participants.size());
@@ -388,7 +376,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
                     }
                 }
 
-                // Maintain active mobs (remove dead/invalid, keep inside wasteland, keep Warden angry)
                 maintainDungeonMobs(session);
 
                 if (session.spawnedMobs.isEmpty()) {
@@ -481,6 +468,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         return (dx * dx + dz * dz) <= (WASTELAND_RADIUS + 0.75D) * (WASTELAND_RADIUS + 0.75D) && dy <= 16.0D;
     }
 
+    // ищем кто сбежал с боя, чтобы все знали
     private String findLeaverName(DungeonSession session) {
         for (UUID id : session.participants) {
             Player p = Bukkit.getPlayer(id);
@@ -494,9 +482,10 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         return null;
     }
 
+    // больше людей больше волн. пришли толпой, сами виноваты
     private int calculateTotalWaves(int playerCount) {
         int n = Math.max(1, playerCount);
-        return Math.min(8, 3 + n); // 1 player = 4 waves, 2 = 5 waves, 3 = 6 waves, 4 = 7 waves, 5+ = 8 waves
+        return Math.min(8, 3 + n);
     }
 
     private void startWaveCombat(DungeonSession session) {
@@ -512,7 +501,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         int wave = session.currentWave;
         int players = Math.max(1, session.participants.size());
 
-        // More players = more mobs and stronger composition
         int mobCount = (4 + wave * 2) + (players - 1) * (3 + wave);
 
         session.world.playSound(session.center, Sound.EVENT_RAID_HORN, 2.0F, 0.9F);
@@ -531,7 +519,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
 
         for (int i = 0; i < mobCount; i++) {
             EntityType type;
-            // Spawn a Warden on final wave (or waves >= 4) as a non-boss heavyweight!
             if (!wardenSpawnedThisWave && (wave == session.totalWaves || (wave >= 4 && players >= 2))) {
                 type = EntityType.WARDEN;
                 wardenSpawnedThisWave = true;
@@ -567,6 +554,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         }
     }
 
+    // выбираем кого выпустить. да, вардена тоже. хаха
     private EntityType pickStrongMobType(int wave, int totalWaves, ThreadLocalRandom rnd) {
         EntityType[] tier1 = {
                 EntityType.VINDICATOR,
@@ -618,12 +606,10 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
             zombie.setShouldBurnInDay(false);
         }
         try {
-            // Paper API method on AbstractSkeleton / Phantom / etc.
             le.getClass().getMethod("setShouldBurnInDay", boolean.class).invoke(le, false);
         } catch (ReflectiveOperationException ignored) {
         }
 
-        // Scale health slightly with player count and wave (except Warden which already has 500 HP)
         if (!(le instanceof Warden)) {
             AttributeInstance maxHp = le.getAttribute(Attribute.MAX_HEALTH);
             if (maxHp != null) {
@@ -681,6 +667,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         return valid.get(rnd.nextInt(valid.size()));
     }
 
+    // загоняем мобов обратно, они разбегались как мои нервы
     private void maintainDungeonMobs(DungeonSession session) {
         ThreadLocalRandom rnd = ThreadLocalRandom.current();
         session.spawnedMobs.removeIf(uuid -> {
@@ -688,7 +675,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
             if (!(ent instanceof LivingEntity le) || !le.isValid() || le.isDead()) {
                 return true;
             }
-            // Keep mobs inside the wasteland radius
             Location loc = le.getLocation();
             double dx = loc.getX() - (session.center.getBlockX() + 0.5D);
             double dz = loc.getZ() - (session.center.getBlockZ() + 0.5D);
@@ -718,6 +704,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         });
     }
 
+    // проиграли. бывает
     private void triggerFailure(DungeonSession session, String reason) {
         if (session.state == DungeonState.FAILED) return;
         session.state = DungeonState.FAILED;
@@ -731,6 +718,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         session.world.playSound(session.center, Sound.ENTITY_WITHER_SPAWN, 1.2F, 0.7F);
     }
 
+    // победили?? серьёзно??
     private void triggerVictory(DungeonSession session) {
         session.state = DungeonState.REWARD;
         session.stateDeadlineMillis = System.currentTimeMillis() + REWARD_SHOP_MILLIS;
@@ -762,10 +750,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         session.spawnedMobs.clear();
     }
 
-    // =========================================================================
-    // DUNGEON & TRAILER BUILDER / RESTORATION
-    // =========================================================================
-
     private void runOnMain(Runnable task) {
         if (Bukkit.isPrimaryThread()) {
             task.run();
@@ -779,7 +763,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         return blockDataCache.computeIfAbsent(material, Bukkit::createBlockData);
     }
 
-    /** Асинхронный поиск места: чанки грузятся через World#getChunkAtAsync, главный поток не блокируется. */
     private boolean beginDungeonSearch(Consumer<Boolean> callback) {
         if (searchingDungeon) return false;
         World world = Bukkit.getWorlds().stream()
@@ -839,7 +822,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         }));
     }
 
-    /** Подгружает все чанки арены асинхронно, закрепляет их тикетами и только потом ставит постройку в очередь. */
     private void preloadArenaAndBuild(World world, Location center, UUID teleportPlayer, Consumer<Boolean> callback) {
         int reach = WASTELAND_RADIUS + 3;
         int minCx = (center.getBlockX() - reach) >> 4;
@@ -875,7 +857,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         }));
     }
 
-    /** Команда /blacksmith here: арена строится на позиции игрока, но тоже асинхронно и по тикам. */
     private boolean beginDungeonAt(Location rawCenter, UUID teleportPlayer, Consumer<Boolean> callback) {
         World world = rawCenter.getWorld();
         if (world == null || searchingDungeon) return false;
@@ -903,11 +884,11 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         session.chunkTickets.addAll(tickets);
         session.teleportOnReady = teleportPlayer;
         session.building = true;
-        buildWastelandAndTrailer(session); // только формирует очередь, мир не трогает
+        buildWastelandAndTrailer(session);
         activeDungeon = session;
     }
 
-    /** Один тик пакетной работы: либо постройка арены, либо откат. Ограничено по числу блоков и по времени. */
+    // строим по кусочкам за тик, а то сервер ложился полежать
     private void tickBatchWork() {
         long deadline = System.nanoTime() + BATCH_BUDGET_NANOS;
         DungeonSession session = activeDungeon;
@@ -932,10 +913,10 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         }
     }
 
+    // сервер выключают а мы ещё не убрали. убираем бегом, иначе пустошь останется навсегда
     private void drainRestoreJobs() {
         for (RestoreJob job : new ArrayList<>(restoreJobs)) {
             while (!job.step(Long.MAX_VALUE, Integer.MAX_VALUE)) {
-                // синхронно доводим до конца
             }
             releaseTickets(job.session);
         }
@@ -989,7 +970,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         queueOp(session, x, y, z, blockData(mat), PlaceMode.SET);
     }
 
-    /** Применение одного элемента очереди: все чтения мира происходят здесь, а не при генерации плана. */
     private void applyPending(DungeonSession session, PendingBlock pb) {
         Block block = session.world.getBlockAt(pb.x(), pb.y(), pb.z());
         switch (pb.mode()) {
@@ -1007,6 +987,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         applyDungeonBlock(session, block, pb.data());
     }
 
+    // запоминаем что тут стояло. сундуки ОБЯЗАТЕЛЬНО, один раз чуть чужую базу не стёр
     private void applyDungeonBlock(DungeonSession session, Block block, BlockData newData) {
         if (block.getType() == Material.BEDROCK || block.getType() == Material.END_PORTAL_FRAME || block.getType() == Material.END_PORTAL) {
             return;
@@ -1017,8 +998,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         }
         session.protectedBlockKeys.add(blockKey(block));
 
-        // Сохраняем снапшот TileState (сундуки, таблички, бочки...), чтобы после отката
-        // вернуть содержимое: setBlockData молча уничтожает инвентарь контейнера.
         if (!session.tileStates.containsKey(loc)) {
             BlockState state = block.getState();
             if (state instanceof TileState) {
@@ -1028,7 +1007,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         block.setBlockData(newData, false);
     }
 
-    /** Немедленная запись (мелкие операции после постройки, напр. открытие шторки). */
     private void setDungeonBlock(DungeonSession session, int x, int y, int z, BlockData newData) {
         applyDungeonBlock(session, session.world.getBlockAt(x, y, z), newData);
     }
@@ -1049,7 +1027,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
                 Material.COBBLESTONE, Material.SOUL_SOIL
         };
 
-        // 1. Clear airspace first (top-down so attached blocks/leaves don't drop items)
         for (int dy = CLEAR_HEIGHT; dy >= 1; dy--) {
             for (int dx = -WASTELAND_RADIUS; dx <= WASTELAND_RADIUS; dx++) {
                 for (int dz = -WASTELAND_RADIUS; dz <= WASTELAND_RADIUS; dz++) {
@@ -1059,25 +1036,21 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
             }
         }
 
-        // 2. Build Wasteland foundation & floor
         for (int dx = -WASTELAND_RADIUS; dx <= WASTELAND_RADIUS; dx++) {
             for (int dz = -WASTELAND_RADIUS; dz <= WASTELAND_RADIUS; dz++) {
                 int distSq = dx * dx + dz * dz;
                 if (distSq > WASTELAND_RADIUS * WASTELAND_RADIUS) continue;
 
-                // Sub-foundation (fill air/liquid pockets 3 blocks below)
                 for (int subY = cy - 3; subY < cy; subY++) {
                     queueOp(session, cx + dx, subY, cz + dz, blockData(Material.COBBLESTONE), PlaceMode.FILL_IF_EMPTY);
                 }
 
                 double dist = Math.sqrt(distSq);
                 if (dist >= WASTELAND_RADIUS - 1.2D) {
-                    // Perimeter border ring
                     queueMaterial(session, cx + dx, cy, cz + dz, Material.POLISHED_BLACKSTONE_BRICKS);
                 } else {
                     Material floorMat = wastelandFloor[rnd.nextInt(wastelandFloor.length)];
                     queueMaterial(session, cx + dx, cy, cz + dz, floorMat);
-                    // Occasional dead bushes outside trailer footprint
                     if ((Math.abs(dx) > 6 || Math.abs(dz) > 5) && floorMat == Material.COARSE_DIRT && rnd.nextInt(28) == 0) {
                         queueMaterial(session, cx + dx, cy + 1, cz + dz, Material.DEAD_BUSH);
                     }
@@ -1085,7 +1058,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
             }
         }
 
-        // 3. Perimeter lantern posts at 8 compass points
         int[][] posts = {
                 {0, -WASTELAND_RADIUS}, {0, WASTELAND_RADIUS},
                 {-WASTELAND_RADIUS, 0}, {WASTELAND_RADIUS, 0},
@@ -1098,12 +1070,11 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
             queueMaterial(session, px, cy + 2, pz, Material.SOUL_LANTERN);
         }
 
-        // 4. Build the Trailer in the center (X: -4..+4, Z: -3..+3)
         buildCentralTrailer(session, cx, cy, cz);
     }
 
+    // трейлер кузнеца. строил в креативе, потом блоки считал пальцем по экрану
     private void buildCentralTrailer(DungeonSession session, int cx, int cy, int cz) {
-        // Wheels at Y+1 (4 wheel pairs)
         int[][] wheelPositions = {
                 {-3, -3}, {3, -3},
                 {-3, 3}, {3, 3}
@@ -1112,18 +1083,15 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
             queueMaterial(session, cx + w[0], cy + 1, cz + w[1], Material.BLACK_CONCRETE);
         }
 
-        // Trailer chassis/floor at Y+1 (X: -4..+4, Z: -2..+2)
         for (int dx = -4; dx <= 4; dx++) {
             for (int dz = -2; dz <= 2; dz++) {
                 queueMaterial(session, cx + dx, cy + 1, cz + dz, Material.DEEPSLATE_TILES);
             }
         }
-        // Trailer hitch on the east side (X = +5, Z = 0, Y = +1)
         Slab hitchSlab = (Slab) Bukkit.createBlockData(Material.SMOOTH_STONE_SLAB);
         hitchSlab.setType(Slab.Type.BOTTOM);
         queueBlock(session, cx + 5, cy + 1, cz, hitchSlab);
 
-        // Front counter step at Z = +3, X = -1..+1, Y = +1
         for (int dx = -1; dx <= 1; dx++) {
             Stairs step = (Stairs) Bukkit.createBlockData(Material.POLISHED_DEEPSLATE_STAIRS);
             step.setFacing(BlockFace.NORTH);
@@ -1131,14 +1099,12 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
             queueBlock(session, cx + dx, cy + 1, cz + 3, step);
         }
 
-        // Cabin walls (Y+2 to Y+4, X: -4..+4, Z: -2..+2)
         for (int dy = 2; dy <= 4; dy++) {
             for (int dx = -4; dx <= 4; dx++) {
                 for (int dz = -2; dz <= 2; dz++) {
                     boolean borderX = (dx == -4 || dx == 4);
                     boolean borderZ = (dz == -2 || dz == 2);
                     if (borderX || borderZ) {
-                        // Front shutter opening is at dz == 2, dx in [-1..1], dy in [2..3]
                         if (dz == 2 && dx >= -1 && dx <= 1 && (dy == 2 || dy == 3)) {
                             Location sLoc = new Location(session.world, cx + dx, cy + dy, cz + dz);
                             session.shutterLocations.add(sLoc);
@@ -1157,7 +1123,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
             }
         }
 
-        // Roof at Y+5 (X: -4..+4, Z: -2..+2)
         for (int dx = -4; dx <= 4; dx++) {
             for (int dz = -2; dz <= 2; dz++) {
                 Slab roofSlab = (Slab) Bukkit.createBlockData(Material.DEEPSLATE_TILE_SLAB);
@@ -1165,31 +1130,26 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
                 queueBlock(session, cx + dx, cy + 5, cz + dz, roofSlab);
             }
         }
-        // Chimney at (-2, Y+5..Y+6, -1)
         queueMaterial(session, cx - 2, cy + 5, cz - 1, Material.COBBLESTONE_WALL);
         Campfire campfire = (Campfire) Bukkit.createBlockData(Material.CAMPFIRE);
         campfire.setLit(true);
         queueBlock(session, cx - 2, cy + 6, cz - 1, campfire);
 
-        // Interior smithy props at Y+2
         queueMaterial(session, cx - 3, cy + 2, cz - 1, Material.BLAST_FURNACE);
         queueMaterial(session, cx - 2, cy + 2, cz - 1, Material.LAVA_CAULDRON);
         queueMaterial(session, cx + 3, cy + 2, cz - 1, Material.ANVIL);
         queueMaterial(session, cx + 2, cy + 2, cz - 1, Material.SMITHING_TABLE);
 
-        // Hanging lantern inside cabin at (0, Y+4, -1)
         Lantern lantern = (Lantern) Bukkit.createBlockData(Material.LANTERN);
         lantern.setHanging(true);
         queueBlock(session, cx, cy + 4, cz - 1, lantern);
     }
 
-    /** Житак (житель-торговец) и голограмма появляются только после того, как трейлер полностью построен. */
     private void spawnTrailerEntities(DungeonSession session) {
         int cx = session.center.getBlockX();
         int cy = session.center.getBlockY();
         int cz = session.center.getBlockZ();
 
-        // Spawn the Great Blacksmith Seller inside the trailer at (cx + 0.5, cy + 2, cz + 0.5)
         Location sellerLoc = new Location(session.world, cx + 0.5D, cy + 2.0D, cz + 0.5D, 0.0F, 0.0F);
         Villager seller = session.world.spawn(sellerLoc, Villager.class, v -> {
             v.getPersistentDataContainer().set(sellerKey, PersistentDataType.BYTE, (byte) 1);
@@ -1208,7 +1168,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         session.sellerId = seller.getUniqueId();
         session.helperEntities.add(seller.getUniqueId());
 
-        // Spawn hologram above the trailer shutter at (cx + 0.5, cy + 4.3, cz + 2.8)
         Location holoLoc = new Location(session.world, cx + 0.5D, cy + 4.3D, cz + 2.8D);
         TextDisplay holo = session.world.spawn(holoLoc, TextDisplay.class, td -> {
             td.text(Component.text("🔒 Трейлер Великого Кузнеца (Отбейте волны!)", NamedTextColor.GOLD, TextDecoration.BOLD));
@@ -1220,17 +1179,15 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         session.helperEntities.add(holo.getUniqueId());
     }
 
+    // открываем ларёк, заходи дорогой
     private void openTrailerShutter(DungeonSession session) {
         int cx = session.center.getBlockX();
         int cy = session.center.getBlockY();
         int cz = session.center.getBlockZ();
 
-        // Remove the iron bars at Y+2 and Y+3 in the shutter opening, keep a counter at Y+2 (cx-1, cx+1) or open all 6 blocks
         for (Location loc : session.shutterLocations) {
-            // Keep a low counter table at Y+2 on the left/right edges, or open the whole shutter window so players can easily right-click the seller
             setDungeonMaterial(session, loc.getBlockX(), loc.getBlockY(), loc.getBlockZ(), Material.AIR);
         }
-        // Add open iron trapdoors above the window (Y+3, Z+3) to look like a lifted awning shutter
         for (int dx = -1; dx <= 1; dx++) {
             TrapDoor awning = (TrapDoor) Bukkit.createBlockData(Material.IRON_TRAPDOOR);
             awning.setFacing(BlockFace.SOUTH);
@@ -1252,13 +1209,12 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         }
     }
 
+    // сначала закрыть всем лавку, потом сносить. наоборот было весело, но неправильно
     private void cleanupDungeon(DungeonSession session, boolean closeInventories) {
         if (session == null) return;
 
         for (Player player : Bukkit.getOnlinePlayers()) {
             player.hideBossBar(session.bossBar);
-            // Торговое окно закрывается всегда (и при перезапуске/выключении): иначе игрок продолжает
-            // торговать с продавцом уже удалённого пустыря.
             if (session.merchant != null
                     && player.getOpenInventory().getTopInventory() instanceof org.bukkit.inventory.MerchantInventory mi
                     && session.merchant.equals(mi.getMerchant())) {
@@ -1276,7 +1232,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         }
         session.helperEntities.clear();
 
-        // Недостроенная очередь отбрасывается; уже применённые блоки откатываются пакетами по тикам
         session.building = false;
         session.buildQueue.clear();
 
@@ -1288,13 +1243,10 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         session.tileStates.clear();
         session.originalBlocks.clear();
         session.protectedBlockKeys.clear();
-        restoreJobs.add(job); // обрабатывается в tickBatchWork() (или синхронно в onDisable)
+        restoreJobs.add(job);
     }
 
-    // =========================================================================
-    // RANDOM REWARD SHOP & CUSTOM ITEMS (48 DIAMONDS TO 32 ENCHANTED GOLDEN APPLES)
-    // =========================================================================
-
+    // ассортимент. что дали то и продаём
     private void generateRandomBlacksmithTrades(DungeonSession session) {
         session.trades.clear();
         session.merchant = null;
@@ -1302,19 +1254,15 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
 
         List<MerchantRecipe> pool = new ArrayList<>();
 
-        // 1. Палка с текстурой булавы (Stick with Mace texture)
         pool.add(createTrade(createMaceTexturedStick(rnd), priceInCrapplesOrDiamonds(rnd, 6, 16, true), 2));
 
-        // 2. Лодка с текстурой спавнера (Boat with Spawner texture)
         pool.add(createTrade(createSpawnerTexturedBoat(), priceInCrapplesOrDiamonds(rnd, 4, 12, true), 2));
 
-        // 3. Ядра улучшения (Upgrade Cores — 10%, 15%, 17%, and Master 25%)
         pool.add(createTrade(createUpgradeCore("cb_orange"), priceDiamonds(rnd, 48, 64), 3));
         pool.add(createTrade(createUpgradeCore("cb_purple"), priceCrapples(rnd, 4, 10), 3));
         pool.add(createTrade(createUpgradeCore("cb_green"), priceCrapples(rnd, 8, 18), 2));
         pool.add(createTrade(createUpgradeCore("cb_master"), priceCrapples(rnd, 18, 32), 1));
 
-        // 4. Сбалансированные боевые зелья (PvP: окна 12-45 сек., кулдауны 40-75 сек., компромиссы Kiss/Curse)
         pool.add(createTrade(
                 createCustomPotion(Material.POTION, "✦ Зелье Ярости Кузнеца (Сила III, 0:30)", Color.fromRGB(180, 20, 20), 45, null,
                         new PotionEffect(PotionEffectType.STRENGTH, 20 * 30, 2),
@@ -1357,11 +1305,9 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
                 priceCrapples(rnd, 12, 20), 2));
         pool.add(createTrade(createMoltenSlagPotion(), priceCrapples(rnd, 4, 10), 3));
 
-        // 4b. Новые тактические предметы
         pool.add(createTrade(createSlagGrapple(), priceCrapples(rnd, 8, 16), 2));
         pool.add(createTrade(createAnvilTotem(), priceCrapples(rnd, 12, 24), 1));
 
-        // 5. Расходники для ПВП (PvP Consumables)
         pool.add(createTrade(new ItemStack(Material.ENCHANTED_GOLDEN_APPLE, rnd.nextInt(2, 5)), priceDiamonds(rnd, 56, 64), 4));
         pool.add(createTrade(new ItemStack(Material.GOLDEN_APPLE, rnd.nextInt(12, 25)), priceDiamonds(rnd, 48, 64), 5));
         pool.add(createTrade(new ItemStack(Material.TOTEM_OF_UNDYING, 1), priceDiamonds(rnd, 48, 64), 5));
@@ -1372,7 +1318,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         pool.add(createTrade(new ItemStack(Material.RESPAWN_ANCHOR, 4), priceDiamonds(rnd, 48, 60), 4));
         pool.add(createTrade(new ItemStack(Material.EXPERIENCE_BOTTLE, 64), priceDiamonds(rnd, 48, 58), 5));
 
-        // 6. И многое другое (Over-enchanted Blacksmith gear, books, rare materials, unique weapons)
         pool.add(createTrade(createBlacksmithBlade(), priceCrapples(rnd, 20, 32), 1));
         pool.add(createTrade(createBlacksmithChestplate(), priceCrapples(rnd, 22, 32), 1));
         pool.add(createTrade(createBlacksmithHelmet(), priceCrapples(rnd, 18, 28), 1));
@@ -1404,18 +1349,16 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         pool.add(createTrade(new ItemStack(Material.NETHERITE_INGOT, rnd.nextInt(2, 5)), priceCrapples(rnd, 6, 14), 3));
         pool.add(createTrade(new ItemStack(Material.NETHER_STAR, 1), priceCrapples(rnd, 8, 16), 2));
 
-        // Always include the signature items (Mace-textured Stick, Spawner-textured Boat, at least 2 Upgrade Cores,
-        // at least 2 over-leveled books, and PvP consumables) + shuffle the rest for random assortment!
         List<MerchantRecipe> guaranteed = new ArrayList<>();
-        guaranteed.add(pool.get(0)); // Палка с текстурой булавы
-        guaranteed.add(pool.get(1)); // Лодка с текстурой спавнера
+        guaranteed.add(pool.get(0));
+        guaranteed.add(pool.get(1));
         int coreA = 2 + rnd.nextInt(4);
         int coreB = 2 + rnd.nextInt(3);
-        if (coreB >= coreA) coreB++; // два РАЗНЫХ ядра (раньше могло выпасть дубликатом)
-        guaranteed.add(pool.get(coreA)); // Ядро улучшения #1
-        guaranteed.add(pool.get(coreB)); // Ядро улучшения #2
-        guaranteed.add(overBooks.get(rnd.nextInt(overBooks.size()))); // овер-лимитная книга #1
-        guaranteed.add(overBooks.get(rnd.nextInt(overBooks.size()))); // овер-лимитная книга #2
+        if (coreB >= coreA) coreB++;
+        guaranteed.add(pool.get(coreA));
+        guaranteed.add(pool.get(coreB));
+        guaranteed.add(overBooks.get(rnd.nextInt(overBooks.size())));
+        guaranteed.add(overBooks.get(rnd.nextInt(overBooks.size())));
 
         List<MerchantRecipe> remaining = new ArrayList<>(pool.subList(2, pool.size()));
         Collections.shuffle(remaining, rnd);
@@ -1429,7 +1372,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         }
         Collections.shuffle(session.trades, rnd);
 
-        // Проверка каждого трейда (количество, уровни чар, сериализация) — битые лоты не попадают в лавку
         for (String problem : validateTrades(session.trades)) {
             getLogger().warning("Трейд Житака отброшен: " + problem);
         }
@@ -1439,7 +1381,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         }
     }
 
-    /** Удаляет из списка невалидные трейды и возвращает описание проблем. */
+    // проверяем товар перед продажей, а то был один лот который крашил всё
     private List<String> validateTrades(List<MerchantRecipe> trades) {
         List<String> problems = new ArrayList<>();
         trades.removeIf(recipe -> {
@@ -1453,7 +1395,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         return problems;
     }
 
-    /** @return null если трейд корректен и безопасен для клиента 1.21.x, иначе причина */
     private String validateRecipe(MerchantRecipe recipe) {
         ItemStack result = recipe.getResult();
         String label = result.getType().name();
@@ -1477,7 +1418,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
             Map<Enchantment, Integer> all = new HashMap<>(meta.getEnchants());
             if (meta instanceof EnchantmentStorageMeta esm) all.putAll(esm.getStoredEnchants());
             for (Map.Entry<Enchantment, Integer> e : all.entrySet()) {
-                // Компонент enchantments в 1.21 допускает уровни 1..255
                 if (e.getValue() < 1 || e.getValue() > 255) {
                     return label + ": уровень " + e.getKey().getKey().getKey() + "=" + e.getValue() + " вне 1..255";
                 }
@@ -1530,6 +1470,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         }
     }
 
+    // ПАЛКА
     private ItemStack createMaceTexturedStick(ThreadLocalRandom rnd) {
         ItemStack item = new ItemStack(Material.STICK);
         ItemMeta meta = item.getItemMeta();
@@ -1550,6 +1491,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         return item;
     }
 
+    // лодка спавнер. никто не знает зачем, но берут
     private ItemStack createSpawnerTexturedBoat() {
         ItemStack item = new ItemStack(Material.OAK_BOAT);
         ItemMeta meta = item.getItemMeta();
@@ -1568,6 +1510,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         return item;
     }
 
+    // ставим метки и для плагина на леги, чтобы они дружили. метки не трогать
     public ItemStack createUpgradeCore(String coreId) {
         Material mat;
         int cmd;
@@ -1639,7 +1582,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
 
             PersistentDataContainer pdc = meta.getPersistentDataContainer();
             pdc.set(coreIdKey, PersistentDataType.STRING, coreId);
-            // Also stamp FokendLegendaryWepons keys so both plugins seamlessly recognize the cores!
             pdc.set(new NamespacedKey("fokendlegendarywepons", "legendary_id"), PersistentDataType.STRING, coreId);
             pdc.set(new NamespacedKey("fokendlegendarywepons", "weapon_id"), PersistentDataType.STRING, coreId);
             item.setItemMeta(meta);
@@ -1876,10 +1818,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         return book;
     }
 
-    // =========================================================================
-    // EVENT LISTENERS: WEAPON RESTRICTIONS, MOBS, PROTECTION, SELLER, CORES
-    // =========================================================================
-
+    // узнаём морозное копьё по всем приметам, как на опознании
     private boolean isFrostSpear(ItemStack item) {
         if (item == null || item.getType().isAir() || !item.hasItemMeta()) return false;
         ItemMeta meta = item.getItemMeta();
@@ -1906,6 +1845,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         return false;
     }
 
+    // с булавой нельзя, с копьём нельзя. сам нанёс урон, сам и молодец
     private boolean isBlockedMaceOrSpear(ItemStack item) {
         if (item == null || item.getType().isAir()) return false;
         if (isFrostSpear(item)) return false;
@@ -1920,7 +1860,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
             ItemMeta meta = item.getItemMeta();
             PersistentDataContainer pdc = meta.getPersistentDataContainer();
             if ("mace_stick".equals(pdc.get(specialItemKey, PersistentDataType.STRING))) {
-                return false; // Палка с текстурой булавы — это палка, а не булава
+                return false;
             }
             for (NamespacedKey key : pdc.getKeys()) {
                 if (pdc.has(key, PersistentDataType.STRING)) {
@@ -2017,12 +1957,12 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         }
     }
 
+    // мобы, не деритесь между собой, у вас есть игроки
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onDungeonMobTarget(EntityTargetLivingEntityEvent event) {
         if (!event.getEntity().getPersistentDataContainer().has(dungeonMobKey, PersistentDataType.BYTE)) return;
         LivingEntity target = event.getTarget();
         if (target == null) return;
-        // Prevent dungeon mobs from fighting each other or attacking the Blacksmith Seller
         if (target.getPersistentDataContainer().has(dungeonMobKey, PersistentDataType.BYTE)
                 || target.getPersistentDataContainer().has(sellerKey, PersistentDataType.BYTE)) {
             event.setCancelled(true);
@@ -2035,6 +1975,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         }
     }
 
+    // продавца не бить. он тут один работает
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onSellerDamage(EntityDamageEvent event) {
         if (event.getEntity().getPersistentDataContainer().has(sellerKey, PersistentDataType.BYTE)) {
@@ -2061,7 +2002,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
 
     @SuppressWarnings("deprecation")
     private void openBlacksmithShop(Player player, DungeonSession session) {
-        // Один Merchant на сессию: счётчики uses/maxUses общие и не сбрасываются повторным открытием
         if (session.merchant == null) {
             session.merchant = Bukkit.createMerchant(
                     Component.text("✦ Лавка Житака — Великого Кузнеца ✦", NamedTextColor.GOLD, TextDecoration.BOLD));
@@ -2109,7 +2049,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         }
     }
 
-    // Protect Wasteland & Trailer blocks while active
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBlockBreak(BlockBreakEvent event) {
         if (isGuardedBlock(event.getBlock())) {
@@ -2172,8 +2111,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onEntityChangeBlock(org.bukkit.event.entity.EntityChangeBlockEvent event) {
         Block b = event.getBlock();
-        // Падающие блоки, приземлившиеся внутри пустыря, не трогаем (иначе они выпадут предметом),
-        // но блоки арены не может забрать/изменить никто (эндермены, разрушители, падение песка/гравия).
         if (isGuardedBlock(b)
                 || (!(event.getEntity() instanceof org.bukkit.entity.FallingBlock) && isGuardedOrInside(b))) {
             event.setCancelled(true);
@@ -2208,10 +2145,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         }
     }
 
-    /**
-     * Блоки арены с собственным содержимым/зарядом (печь, костёр, котлы, якорь возрождения) нельзя
-     * использовать: при откате их содержимое пропало бы, а котёл с лавой давал бы бесконечную лаву.
-     */
     @EventHandler(priority = EventPriority.HIGH)
     public void onGuardedBlockUse(PlayerInteractEvent event) {
         if (event.getAction() != org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK) return;
@@ -2230,7 +2163,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         }
     }
 
-    /** Блок арены активного пустыря или блок, который ещё откатывается. */
     private boolean isGuardedBlock(Block block) {
         if (activeDungeon != null && isProtectedDungeonBlock(activeDungeon, block)) return true;
         return !restoringKeys.isEmpty() && restoringKeys.contains(blockKey(block));
@@ -2248,10 +2180,6 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
     private String blockKey(Block block) {
         return block.getWorld().getUID() + ":" + block.getX() + ":" + block.getY() + ":" + block.getZ();
     }
-
-    // =========================================================================
-    // COMMANDS (/blacksmith <spawn|here|stop|status|shop>)
-    // =========================================================================
 
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String[] args) {

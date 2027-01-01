@@ -50,20 +50,12 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.Vector;
 
-/**
- * Обработчик баланса кастомных зелий Лавки Житака и 4 уникальных кастомных предметов:
- * 1. Палка-Булава Великого Кузнеца (mace_stick)
- * 2. Крюк-Кошка Шлакосборщика (slag_grapple)
- * 3. Эссенция Жидкого Шлака (molten_slag_potion)
- * 4. Печать Раскалённой Наковальни (anvil_totem)
- */
+// оружие кузнеца. баланс? не слышал
 public final class BlacksmithCombatAndPotionListener implements Listener {
-
     private final FokendGreatBlacksmith plugin;
     private final NamespacedKey specialItemKey;
     private final NamespacedKey customPotionCooldownKey;
 
-    // Cooldowns & status timers (UUID -> expiration timestamp in millis)
     private final Map<UUID, Long> potionCooldowns = new HashMap<>();
     private final Map<UUID, Long> maceWindCooldowns = new HashMap<>();
     private final Map<UUID, Long> maceSlamCooldowns = new HashMap<>();
@@ -81,11 +73,10 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
         this.plugin = plugin;
         this.specialItemKey = new NamespacedKey(plugin, "blacksmith_special");
         this.customPotionCooldownKey = new NamespacedKey(plugin, "potion_cd_seconds");
-        // Кулдауны и дебаффы НЕ сбрасываются при выходе (иначе перезаход обходит их);
-        // вместо этого раз в минуту удаляются только истёкшие записи, чтобы карты не росли.
         plugin.getServer().getScheduler().runTaskTimer(plugin, this::purgeExpired, 1200L, 1200L);
     }
 
+    // чистим старые кд раз в минуту, иначе память скажет пока
     private void purgeExpired() {
         long now = System.currentTimeMillis();
         for (Map<UUID, Long> map : List.of(potionCooldowns, maceWindCooldowns, maceSlamCooldowns, grappleCooldowns,
@@ -109,10 +100,9 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
         titanDraughtCooldowns.clear();
     }
 
+    // тут специально пусто! кд при выходе НЕ сбрасывать, перезайдут и будут абузить
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        // Намеренно ничего не удаляем: все значения — моменты истечения, их чистит purgeExpired().
-        // Удаление здесь позволяло сбросить кулдауны зелий/тотема/молота простым перезаходом.
     }
 
     private String getSpecialId(ItemStack item) {
@@ -130,16 +120,12 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
         return sec != null ? sec : 0;
     }
 
-    // =========================================================================
-    // 1. CUSTOM POTIONS BALANCE, COOLDOWNS & MOLTEN SLAG ANTI-HEAL
-    // =========================================================================
-
+    // напиток титана. на вкус как шлак наверное
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onCustomPotionDrink(PlayerItemConsumeEvent event) {
         Player player = event.getPlayer();
         ItemStack item = event.getItem();
 
-        // Check if player is afflicted by Molten Slag Burn while eating Golden/Enchanted Golden Apples
         if (item.getType() == Material.GOLDEN_APPLE || item.getType() == Material.ENCHANTED_GOLDEN_APPLE) {
             long burnEnd = slagBurnUntil.getOrDefault(player.getUniqueId(), 0L);
             if (System.currentTimeMillis() < burnEnd) {
@@ -169,9 +155,9 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
             titanDraughtCooldowns.put(player.getUniqueId(), now + 45_000L);
             Bukkit.getScheduler().runTask(plugin, () -> {
                 if (!player.isOnline()) return;
-                player.addPotionEffect(new PotionEffect(PotionEffectType.ABSORPTION, 20 * 25, 2)); // 6 golden hearts
-                player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 25, 1)); // Resistance II
-                player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 25, 0));   // Slowness I
+                player.addPotionEffect(new PotionEffect(PotionEffectType.ABSORPTION, 20 * 25, 2));
+                player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 25, 1));
+                player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 25, 0));
                 player.playSound(player.getLocation(), Sound.ENTITY_IRON_GOLEM_REPAIR, 1.2F, 0.8F);
                 player.getWorld().spawnParticle(Particle.LAVA, player.getLocation().add(0, 1, 0), 15, 0.4, 0.6, 0.4, 0.05);
                 player.sendMessage(Component.text("✦ Вы выпили Эликсир Титана! (+6 сердец и Сопротивление II на 25 сек.)", NamedTextColor.LIGHT_PURPLE));
@@ -227,7 +213,6 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
         Location splashLoc = thrown.getLocation();
         long now = System.currentTimeMillis();
 
-        // Linear PvP distance scaling for Blacksmith custom splash potions
         for (LivingEntity entity : event.getAffectedEntities()) {
             double dist = entity.getLocation().distance(splashLoc);
             double factor = dist <= 2.0D ? 1.0D : Math.max(0.5D, 1.0D - 0.15D * (dist - 1.5D));
@@ -263,10 +248,6 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
         }
     }
 
-    // =========================================================================
-    // 2. MACE-STICK ("mace_stick"): SHIELD BREAKER, MINI-SLAM & WIND IMPULSE
-    // =========================================================================
-
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onGroundedProjectile(ProjectileLaunchEvent event) {
         if (!(event.getEntity().getShooter() instanceof Player player)) return;
@@ -279,6 +260,7 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
         }
     }
 
+    // палка с текстурой булавы. просто палка. люди платили за неё алмазами
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onMaceStickRightClick(PlayerInteractEvent event) {
         if (event.getHand() != EquipmentSlot.HAND) return;
@@ -288,7 +270,6 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
         ItemStack held = event.getItem();
         String special = getSpecialId(held);
 
-        // Правый клик по интерактивному блоку (сундук, дверь...) не должен стрелять ветром
         if (event.getAction() == Action.RIGHT_CLICK_BLOCK && event.getClickedBlock() != null
                 && event.getClickedBlock().getType().isInteractable() && !player.isSneaking()) {
             return;
@@ -314,7 +295,6 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onCombatAttackAndDefense(EntityDamageByEntityEvent event) {
-        // 1. Vulcan Shield reflection & steam burst when blocking
         if (event.getEntity() instanceof Player victim && victim.isBlocking()) {
             ItemStack activeShield = null;
             if ("vulcan_shield".equals(getSpecialId(victim.getInventory().getItemInOffHand()))) {
@@ -325,8 +305,6 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
             if (activeShield != null && !reflectingVulcan && event.getDamager() instanceof LivingEntity damager) {
                 double originalDamage = event.getDamage();
                 double reflectDamage = Math.max(3.0D, originalDamage * 0.40D);
-                // Защита от рекурсии: отражённый урон вызывает этот же обработчик (например, если
-                // атакующий тоже блокирует щитом Вулкана) — повторно не отражаем.
                 reflectingVulcan = true;
                 try {
                     damager.damage(reflectDamage, victim);
@@ -343,7 +321,6 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
             }
         }
 
-        // 2. Weapon attacks
         if (!(event.getDamager() instanceof Player attacker) || !(event.getEntity() instanceof LivingEntity victimEntity)) {
             return;
         }
@@ -364,9 +341,8 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
         float fallDist = attacker.getFallDistance();
         boolean isJumpingCrit = fallDist > 0.0F && !attacker.isOnGround() && !attacker.isInWater();
 
-        // Shield Breaker on jump hit
         if (isJumpingCrit && victimEntity instanceof Player targetPlayer && targetPlayer.isBlocking()) {
-            targetPlayer.setCooldown(Material.SHIELD, 100); // 5 seconds shield disable
+            targetPlayer.setCooldown(Material.SHIELD, 100);
             targetPlayer.clearActiveItem();
             double bleedThrough = Math.max(2.0D, event.getDamage() * 0.30D);
             targetPlayer.damage(bleedThrough);
@@ -376,7 +352,6 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
             targetPlayer.sendActionBar(Component.text("⚠ Ваш щит оглушён Палкой-Булавой на 5 секунд!", NamedTextColor.RED));
         }
 
-        // Mini-slam bonus when falling 4+ blocks (capped at +10 damage, cancels fall damage)
         if (fallDist >= 4.0F) {
             long slamReady = maceSlamCooldowns.getOrDefault(attacker.getUniqueId(), 0L);
             if (now >= slamReady) {
@@ -395,6 +370,7 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
         }
     }
 
+    // бах молотом. соседи снизу недовольны
     @EventHandler(priority = EventPriority.HIGH)
     public void onWarhammerInteract(PlayerInteractEvent event) {
         if (event.getHand() != EquipmentSlot.HAND) return;
@@ -440,8 +416,8 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
                 target.setVelocity(push);
                 target.damage(12.0D, player);
                 target.setFireTicks(80);
-                target.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 80, 2)); // Slowness III
-                target.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 80, 1)); // Weakness II
+                target.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 80, 2));
+                target.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 80, 1));
             }
         }
         player.sendActionBar(Component.text("⚒ Земля содрогнулась от сокрушительного удара Молота!", NamedTextColor.GOLD));
@@ -476,10 +452,7 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
         }
     }
 
-    // =========================================================================
-    // 3. SLAG GRAPPLE ("slag_grapple" - FISHING ROD)
-    // =========================================================================
-
+    // удочка человека паука. улетали за карту, теперь вроде нет
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onSlagGrappleFish(PlayerFishEvent event) {
         Player player = event.getPlayer();
@@ -496,11 +469,9 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
         }
 
         long now = System.currentTimeMillis();
-        // Крюк-кошка: кулдаун полностью снят по запросу пользователя!
 
         FishHook hook = event.getHook();
 
-        // Mode A: Caught an enemy player/entity -> Pull them & apply 3s Grounded
         if (state == PlayerFishEvent.State.CAUGHT_ENTITY && event.getCaught() instanceof LivingEntity caught) {
             Vector pull = player.getLocation().toVector().subtract(caught.getLocation().toVector());
             if (pull.lengthSquared() > 0.01D) {
@@ -519,7 +490,6 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
             return;
         }
 
-        // Mode B: Hooked into ground or solid block -> Dash toward hook
         boolean isBlockHook = (state == PlayerFishEvent.State.IN_GROUND)
                 || (state == PlayerFishEvent.State.REEL_IN && (hook.isOnGround() || isNearSolidBlock(hook.getLocation())));
 
@@ -534,17 +504,12 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
                 double distXZ = Math.sqrt(dx * dx + dz * dz);
                 double dist = Math.sqrt(distXZ * distXZ + dy * dy);
 
-                // Minimum distance of 1.2 blocks avoids zero-length jerks, max 32 blocks
                 if (dist >= 1.2D && dist <= 32.0D) {
-                    // Scaled horizontal speed: smoothly scales between 0.75 and 1.85 depending on distance
                     double horizSpeed = Math.min(1.85D, Math.max(0.75D, 0.55D + distXZ * 0.065D));
                     Vector horiz = (distXZ > 0.05D)
                             ? new Vector(dx, 0.0D, dz).normalize().multiply(horizSpeed)
                             : new Vector(0.0D, 0.0D, 0.0D);
 
-                    // Dynamic vertical velocity:
-                    // If target is above player, calculate required initial lift to overcome gravity and reach/clear the ledge
-                    // If target is level or below, provide a small hop (0.42 = jump height) to avoid ground drag stopping player
                     double vy;
                     if (dy > 0.0D) {
                         vy = Math.min(1.75D, 0.38D + Math.sqrt(dy) * 0.35D + (dy * 0.03D));
@@ -556,7 +521,6 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
                     player.setVelocity(dash);
                     player.setFallDistance(0.0F);
 
-                    // Grant landing fall protection for up to 5 seconds
                     grappleFallImmunity.put(player.getUniqueId(), now + 5_000L);
 
                     player.playSound(player.getLocation(), Sound.ENTITY_BREEZE_JUMP, 1.0F, 1.1F);
@@ -568,6 +532,7 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
         }
     }
 
+    // проверяет есть ли за что зацепиться. мне бы такую в жизни
     private boolean isNearSolidBlock(Location loc) {
         if (loc == null || loc.getWorld() == null) return false;
         if (loc.getBlock().getType().isSolid()) return true;
@@ -602,10 +567,7 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
         }
     }
 
-    // =========================================================================
-    // 4. ANVIL TOTEM ("anvil_totem" - TOTEM OF UNDYING)
-    // =========================================================================
-
+    // умер, воскрес и уронил наковальню на голову обидчику. лучший момент плагина
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onAnvilTotemResurrect(EntityResurrectEvent event) {
         if (!(event.getEntity() instanceof Player player)) return;
@@ -625,11 +587,9 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
 
         anvilTotemCooldowns.put(player.getUniqueId(), now + 90_000L);
 
-        // Schedule Forge Blast & Armor Repair 1 tick after vanilla totem clears effects
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             if (!player.isOnline() || player.isDead()) return;
 
-            // 1. Repair worn armor by +15% max durability
             for (ItemStack armor : player.getInventory().getArmorContents()) {
                 if (armor == null || armor.getType().isAir() || armor.getType().getMaxDurability() <= 0) continue;
                 if (armor.getItemMeta() instanceof Damageable dmg) {
@@ -640,12 +600,10 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
                 }
             }
 
-            // 2. Enhanced Blacksmith buffs
             player.addPotionEffect(new PotionEffect(PotionEffectType.FIRE_RESISTANCE, 20 * 40, 0));
             player.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 20 * 8, 2));
             player.addPotionEffect(new PotionEffect(PotionEffectType.ABSORPTION, 20 * 15, 2));
 
-            // 3. Shockwave knockback & damage within 5 blocks
             Location center = player.getLocation();
             center.getWorld().spawnParticle(Particle.FLAME, center.clone().add(0, 1, 0), 45, 1.5, 0.5, 1.5, 0.08);
             center.getWorld().spawnParticle(Particle.EXPLOSION_EMITTER, center.clone().add(0, 1, 0), 1);
@@ -657,7 +615,6 @@ public final class BlacksmithCombatAndPotionListener implements Listener {
                             || tp.getGameMode() == org.bukkit.GameMode.CREATIVE)) {
                         continue;
                     }
-                    // Don't damage Zhitak Seller
                     if (target.getPersistentDataContainer().has(new NamespacedKey(plugin, "blacksmith_seller"), PersistentDataType.BYTE)) {
                         continue;
                     }
