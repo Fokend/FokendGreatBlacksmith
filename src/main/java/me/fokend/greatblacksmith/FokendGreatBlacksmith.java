@@ -2,7 +2,6 @@ package me.fokend.greatblacksmith;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -11,10 +10,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
@@ -42,12 +39,6 @@ import org.bukkit.block.BlockState;
 import org.bukkit.block.TileState;
 import org.bukkit.block.data.Bisected;
 import org.bukkit.block.data.BlockData;
-import org.bukkit.block.data.Directional;
-import org.bukkit.block.data.Openable;
-import org.bukkit.block.data.type.Campfire;
-import org.bukkit.block.data.type.Lantern;
-import org.bukkit.block.data.type.Slab;
-import org.bukkit.block.data.type.Stairs;
 import org.bukkit.block.data.type.TrapDoor;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
@@ -55,7 +46,6 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.enchantments.Enchantment;
-import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.Display;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
@@ -85,31 +75,25 @@ import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.EntityTargetLivingEntityEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.entity.ProjectileLaunchEvent;
-import org.bukkit.event.inventory.InventoryClickEvent;
-import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
-import org.bukkit.inventory.AnvilInventory;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.Merchant;
 import org.bukkit.inventory.MerchantRecipe;
-import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.EnchantmentStorageMeta;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.PotionMeta;
 import org.bukkit.inventory.meta.components.CustomModelDataComponent;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
-import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitTask;
-import org.bukkit.util.Vector;
 import org.jetbrains.annotations.NotNull;
 
 // 2400 строк в одном файле. да, надо разбить. нет, не сегодня
@@ -139,6 +123,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
     private AnvilOverlevelListener anvilListener;
     private BlacksmithCombatAndPotionListener combatListener;
     private BossManager bosses;
+    private ArenaBlueprint blueprint;
     private BukkitTask batchTask;
     private volatile boolean shuttingDown;
     private boolean searchingDungeon;
@@ -254,6 +239,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         combatListener = new BlacksmithCombatAndPotionListener(this);
         getServer().getPluginManager().registerEvents(combatListener, this);
         bosses = new BossManager(this);
+        blueprint = ArenaBlueprint.load(this);
 
         PluginCommand cmd = getCommand("blacksmith");
         if (cmd != null) {
@@ -890,7 +876,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         session.chunkTickets.addAll(tickets);
         session.teleportOnReady = teleportPlayer;
         session.building = true;
-        buildWastelandAndTrailer(session);
+        buildForge(session);
         activeDungeon = session;
     }
 
@@ -1021,17 +1007,11 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         setDungeonBlock(session, x, y, z, blockData(mat));
     }
 
-    private void buildWastelandAndTrailer(DungeonSession session) {
+    // раньше тут был пустырь и трейлер из коробки. теперь кузница, чертёж лежит в arena.dat
+    private void buildForge(DungeonSession session) {
         int cx = session.center.getBlockX();
         int cy = session.center.getBlockY();
         int cz = session.center.getBlockZ();
-        ThreadLocalRandom rnd = ThreadLocalRandom.current();
-
-        Material[] wastelandFloor = {
-                Material.COARSE_DIRT, Material.COARSE_DIRT, Material.COARSE_DIRT,
-                Material.PODZOL, Material.GRAVEL, Material.TUFF,
-                Material.COBBLESTONE, Material.SOUL_SOIL
-        };
 
         for (int dy = CLEAR_HEIGHT; dy >= 1; dy--) {
             for (int dx = -WASTELAND_RADIUS; dx <= WASTELAND_RADIUS; dx++) {
@@ -1041,114 +1021,14 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
                 }
             }
         }
-
-        for (int dx = -WASTELAND_RADIUS; dx <= WASTELAND_RADIUS; dx++) {
-            for (int dz = -WASTELAND_RADIUS; dz <= WASTELAND_RADIUS; dz++) {
-                int distSq = dx * dx + dz * dz;
-                if (distSq > WASTELAND_RADIUS * WASTELAND_RADIUS) continue;
-
-                for (int subY = cy - 3; subY < cy; subY++) {
-                    queueOp(session, cx + dx, subY, cz + dz, blockData(Material.COBBLESTONE), PlaceMode.FILL_IF_EMPTY);
-                }
-
-                double dist = Math.sqrt(distSq);
-                if (dist >= WASTELAND_RADIUS - 1.2D) {
-                    queueMaterial(session, cx + dx, cy, cz + dz, Material.POLISHED_BLACKSTONE_BRICKS);
-                } else {
-                    Material floorMat = wastelandFloor[rnd.nextInt(wastelandFloor.length)];
-                    queueMaterial(session, cx + dx, cy, cz + dz, floorMat);
-                    if ((Math.abs(dx) > 6 || Math.abs(dz) > 5) && floorMat == Material.COARSE_DIRT && rnd.nextInt(28) == 0) {
-                        queueMaterial(session, cx + dx, cy + 1, cz + dz, Material.DEAD_BUSH);
-                    }
-                }
+        for (ArenaBlueprint.Cell cell : blueprint.cells()) {
+            // фундамент только затыкает дыры под ареной, чужую землю не трогаем
+            queueOp(session, cx + cell.x(), cy + cell.y(), cz + cell.z(), cell.data(),
+                    cell.y() < 0 && ArenaBlueprint.isFoundation(cell.data().getMaterial()) ? PlaceMode.FILL_IF_EMPTY : PlaceMode.SET);
+            if (cell.z() == 2 && Math.abs(cell.x()) <= 1 && cell.data().getMaterial() == Material.IRON_BARS) {
+                session.shutterLocations.add(new Location(session.world, cx + cell.x(), cy + cell.y(), cz + cell.z()));
             }
         }
-
-        int[][] posts = {
-                {0, -WASTELAND_RADIUS}, {0, WASTELAND_RADIUS},
-                {-WASTELAND_RADIUS, 0}, {WASTELAND_RADIUS, 0},
-                {-17, -17}, {17, -17}, {-17, 17}, {17, 17}
-        };
-        for (int[] p : posts) {
-            int px = cx + p[0];
-            int pz = cz + p[1];
-            queueMaterial(session, px, cy + 1, pz, Material.COBBLED_DEEPSLATE_WALL);
-            queueMaterial(session, px, cy + 2, pz, Material.SOUL_LANTERN);
-        }
-
-        buildCentralTrailer(session, cx, cy, cz);
-    }
-
-    // трейлер кузнеца. строил в креативе, потом блоки считал пальцем по экрану
-    private void buildCentralTrailer(DungeonSession session, int cx, int cy, int cz) {
-        int[][] wheelPositions = {
-                {-3, -3}, {3, -3},
-                {-3, 3}, {3, 3}
-        };
-        for (int[] w : wheelPositions) {
-            queueMaterial(session, cx + w[0], cy + 1, cz + w[1], Material.BLACK_CONCRETE);
-        }
-
-        for (int dx = -4; dx <= 4; dx++) {
-            for (int dz = -2; dz <= 2; dz++) {
-                queueMaterial(session, cx + dx, cy + 1, cz + dz, Material.DEEPSLATE_TILES);
-            }
-        }
-        Slab hitchSlab = (Slab) Bukkit.createBlockData(Material.SMOOTH_STONE_SLAB);
-        hitchSlab.setType(Slab.Type.BOTTOM);
-        queueBlock(session, cx + 5, cy + 1, cz, hitchSlab);
-
-        for (int dx = -1; dx <= 1; dx++) {
-            Stairs step = (Stairs) Bukkit.createBlockData(Material.POLISHED_DEEPSLATE_STAIRS);
-            step.setFacing(BlockFace.NORTH);
-            step.setHalf(Bisected.Half.BOTTOM);
-            queueBlock(session, cx + dx, cy + 1, cz + 3, step);
-        }
-
-        for (int dy = 2; dy <= 4; dy++) {
-            for (int dx = -4; dx <= 4; dx++) {
-                for (int dz = -2; dz <= 2; dz++) {
-                    boolean borderX = (dx == -4 || dx == 4);
-                    boolean borderZ = (dz == -2 || dz == 2);
-                    if (borderX || borderZ) {
-                        if (dz == 2 && dx >= -1 && dx <= 1 && (dy == 2 || dy == 3)) {
-                            Location sLoc = new Location(session.world, cx + dx, cy + dy, cz + dz);
-                            session.shutterLocations.add(sLoc);
-                            queueMaterial(session, cx + dx, cy + dy, cz + dz, Material.IRON_BARS);
-                        } else if ((borderX && borderZ) || dy == 4) {
-                            queueMaterial(session, cx + dx, cy + dy, cz + dz, Material.POLISHED_DEEPSLATE);
-                        } else if (borderX && dz == 0 && dy == 3) {
-                            queueMaterial(session, cx + dx, cy + dy, cz + dz, Material.BLACK_STAINED_GLASS_PANE);
-                        } else {
-                            queueMaterial(session, cx + dx, cy + dy, cz + dz, Material.WAXED_OXIDIZED_CUT_COPPER);
-                        }
-                    } else {
-                        queueMaterial(session, cx + dx, cy + dy, cz + dz, Material.AIR);
-                    }
-                }
-            }
-        }
-
-        for (int dx = -4; dx <= 4; dx++) {
-            for (int dz = -2; dz <= 2; dz++) {
-                Slab roofSlab = (Slab) Bukkit.createBlockData(Material.DEEPSLATE_TILE_SLAB);
-                roofSlab.setType(Slab.Type.BOTTOM);
-                queueBlock(session, cx + dx, cy + 5, cz + dz, roofSlab);
-            }
-        }
-        queueMaterial(session, cx - 2, cy + 5, cz - 1, Material.COBBLESTONE_WALL);
-        Campfire campfire = (Campfire) Bukkit.createBlockData(Material.CAMPFIRE);
-        campfire.setLit(true);
-        queueBlock(session, cx - 2, cy + 6, cz - 1, campfire);
-
-        queueMaterial(session, cx - 3, cy + 2, cz - 1, Material.BLAST_FURNACE);
-        queueMaterial(session, cx - 2, cy + 2, cz - 1, Material.LAVA_CAULDRON);
-        queueMaterial(session, cx + 3, cy + 2, cz - 1, Material.ANVIL);
-        queueMaterial(session, cx + 2, cy + 2, cz - 1, Material.SMITHING_TABLE);
-
-        Lantern lantern = (Lantern) Bukkit.createBlockData(Material.LANTERN);
-        lantern.setHanging(true);
-        queueBlock(session, cx, cy + 4, cz - 1, lantern);
     }
 
     private void spawnTrailerEntities(DungeonSession session) {
@@ -1176,7 +1056,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
 
         Location holoLoc = new Location(session.world, cx + 0.5D, cy + 4.3D, cz + 2.8D);
         TextDisplay holo = session.world.spawn(holoLoc, TextDisplay.class, td -> {
-            td.text(Component.text("🔒 Трейлер Великого Кузнеца (Отбейте волны!)", NamedTextColor.GOLD, TextDecoration.BOLD));
+            td.text(Component.text("🔒 Лавка Великого Кузнеца (Отбейте волны!)", NamedTextColor.GOLD, TextDecoration.BOLD));
             td.setBillboard(Display.Billboard.CENTER);
             td.setShadowed(true);
             td.setPersistent(false);
@@ -2079,6 +1959,23 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBlockExplode(BlockExplodeEvent event) {
         event.blockList().removeIf(this::isGuardedOrInside);
+    }
+
+    // трава под ареной без света дохла, и после отката на её месте оставалась лысина
+    @EventHandler(ignoreCancelled = true)
+    public void onGrassFade(org.bukkit.event.block.BlockFadeEvent event) {
+        if (activeDungeon != null && isUnderArena(activeDungeon, event.getBlock())
+                || restoreJobs.stream().anyMatch(job -> isUnderArena(job.session, event.getBlock()))) {
+            event.setCancelled(true);
+        }
+    }
+
+    private static boolean isUnderArena(DungeonSession session, Block block) {
+        if (!block.getWorld().equals(session.world)) return false;
+        int dx = block.getX() - session.center.getBlockX();
+        int dz = block.getZ() - session.center.getBlockZ();
+        return dx * dx + dz * dz <= (WASTELAND_RADIUS + 3) * (WASTELAND_RADIUS + 3)
+                && Math.abs(block.getY() - session.center.getBlockY()) <= 24;
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
