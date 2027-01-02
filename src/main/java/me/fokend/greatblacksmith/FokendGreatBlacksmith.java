@@ -18,6 +18,7 @@ import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
+import me.fokend.greatblacksmith.boss.BossManager;
 import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -137,6 +138,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
     private DungeonSession activeDungeon;
     private AnvilOverlevelListener anvilListener;
     private BlacksmithCombatAndPotionListener combatListener;
+    private BossManager bosses;
     private BukkitTask batchTask;
     private volatile boolean shuttingDown;
     private boolean searchingDungeon;
@@ -251,6 +253,7 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
         getServer().getPluginManager().registerEvents(anvilListener, this);
         combatListener = new BlacksmithCombatAndPotionListener(this);
         getServer().getPluginManager().registerEvents(combatListener, this);
+        bosses = new BossManager(this);
 
         PluginCommand cmd = getCommand("blacksmith");
         if (cmd != null) {
@@ -281,6 +284,9 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
             activeDungeon = null;
         }
         drainRestoreJobs();
+        if (bosses != null) {
+            bosses.shutdown();
+        }
         if (anvilListener != null) {
             anvilListener.clearAll();
         }
@@ -2236,6 +2242,10 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
                 }
                 return true;
             }
+            case "boss" -> {
+                bosses.command(sender, args);
+                return true;
+            }
             case "stop" -> {
                 if (activeDungeon == null) {
                     sender.sendMessage(Component.text("Сейчас нет активного данджа.", NamedTextColor.YELLOW));
@@ -2369,10 +2379,13 @@ public final class FokendGreatBlacksmith extends JavaPlugin implements Listener,
     public List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command, @NotNull String alias, @NotNull String[] args) {
         if (args.length == 1) {
             List<String> opts = (sender.hasPermission("greatblacksmith.admin") || sender.isOp())
-                    ? List.of("spawn", "here", "stop", "status", "shop", "shopcheck", "givecore", "giveitem", "givebook")
+                    ? List.of("spawn", "here", "stop", "status", "shop", "shopcheck", "givecore", "giveitem", "givebook", "boss")
                     : List.of("status");
             String prefix = args[0].toLowerCase(Locale.ROOT);
             return opts.stream().filter(s -> s.startsWith(prefix)).toList();
+        }
+        if (args.length >= 2 && args[0].equalsIgnoreCase("boss") && (sender.hasPermission("greatblacksmith.admin") || sender.isOp())) {
+            return bosses.complete(args);
         }
         if (args.length == 2 && (sender.hasPermission("greatblacksmith.admin") || sender.isOp())) {
             List<String> opts = switch (args[0].toLowerCase(Locale.ROOT)) {

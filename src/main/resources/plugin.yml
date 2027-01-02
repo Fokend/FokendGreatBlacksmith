@@ -7,7 +7,7 @@ description: Дандж Великого Кузнеца (пустырь, вол�
 commands:
   blacksmith:
     description: Управление данджем Великого Кузнеца, лавкой Житака и артефактами
-    usage: /blacksmith <spawn|here|stop|status|shop|shopcheck|givecore|giveitem|givebook>
+    usage: /blacksmith <spawn|here|stop|status|shop|shopcheck|givecore|giveitem|givebook|boss>
     aliases: [greatblacksmith, kuznec]
 permissions:
   greatblacksmith.admin:

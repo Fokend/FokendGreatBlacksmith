@@ -1,0 +1,48 @@
+# Боссы ванильных данжей. Урон в сердцах, время в секундах.
+# Урон настоящий: броня его не режет, защита от чар режет.
+# После правки: /blacksmith boss reload
+
+ifrit:
+  name: 'Ифрит'
+  health: 300               # на одного игрока
+  health-per-player: 100    # за каждого следующего
+  scale: 1.7
+  respawn-hours: 24
+  room-radius: 18           # дальше от центра комнаты босс не уйдёт
+  wake-radius: 10           # подошёл ближе, он просыпается
+  max-hit: 20               # больше стольких сердец за один удар не снять, чтобы булава не убивала с одного прыжка
+  fireball-damage: 2.5
+  fireball-every: 3
+  aura-damage: 0.5
+  aura-every: 3
+  aura-radius: 5
+  fire-seconds: 5           # сколько горит огонь под ногами
+  # вторая стадия, он синеет
+  rage-at: 0.25
+  rage-fireball-damage: 3.5
+  rage-aura-damage: 2
+  drop:
+    master-core: 1.0        # Кузнечное ядро, 1.0 = всегда
+    other-core: 0.6         # случайное из трёх обычных
+    rods-min: 10
+    rods-max: 17
+
+breeze:
+  name: 'Hurricane Breeze'
+  health: 300
+  health-per-player: 100
+  scale: 1.84               # примерно 3,25 блока
+  respawn-hours: 24
+  room-radius: 18
+  wake-radius: 10
+  max-hit: 20
+  shot-damage: 2
+  shot-every: 2.5
+  tornado-chance: 0.10      # улучшенный снаряд
+  tornado-damage: 3
+  move-every: 7             # рывок или прыжок
+  dash-damage: 2.5
+  jump-damage: 2
+  drop:
+    core: 1.0               # случайное из трёх обычных
+    ominous-keys: 1
