@@ -56,7 +56,7 @@ final class IfritBoss extends Boss {
         Location at = this.entity.getLocation();
         at.getWorld().playSound(at, Sound.ENTITY_WITHER_SPAWN, 1.0F, 1.4F);
         at.getWorld().spawnParticle(Particle.SOUL_FIRE_FLAME, at.add(0, 1.5, 0), 200, 1.0, 1.5, 1.0, 0.2);
-        for (Player player : players(radius() * 1.5)) {
+        for (Player player : players(fightRadius())) {
             player.sendMessage(Component.text(name() + " синеет от злости!", NamedTextColor.AQUA));
         }
     }
@@ -70,7 +70,7 @@ final class IfritBoss extends Boss {
             center.getWorld().spawnParticle(this.rage ? Particle.SOUL_FIRE_FLAME : Particle.FLAME,
                     center.clone().add(Math.cos(angle) * radius, 0.3, Math.sin(angle) * radius), 1, 0, 0, 0, 0);
         }
-        for (Player player : players(radius() * 1.5)) {
+        for (Player player : players(fightRadius())) {
             if (player.getLocation().distanceSquared(center) <= radius * radius) {
                 hurt(player, hearts);
             }

@@ -2,11 +2,15 @@ package me.fokend.greatblacksmith.boss;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ThreadLocalRandom;
 import me.fokend.greatblacksmith.FokendGreatBlacksmith;
 import net.kyori.adventure.text.Component;
@@ -22,8 +26,10 @@ import org.bukkit.block.Block;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.damage.DamageType;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Item;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
 import org.bukkit.event.EventHandler;
@@ -38,10 +44,12 @@ import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.entity.ProjectileLaunchEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 
 // боссы в ванильных данжах. комнату строишь сам, плагин только заселяет
 public final class BossManager implements Listener {
-    private static final List<String> IDS = List.of("ifrit", "breeze");
+    private static final List<String> IDS = List.of("ifrit", "breeze", "king");
     private static final List<String> ACTIONS = List.of("room", "clearroom", "spawn", "stop", "reset", "status");
     private static final List<String> CORES = List.of("cb_orange", "cb_purple", "cb_green");
     private static final int WAKE_SECONDS = 5;
@@ -49,18 +57,24 @@ public final class BossManager implements Listener {
     private final FokendGreatBlacksmith plugin;
     final NamespacedKey bossKey;
     private final NamespacedKey shotKey;
+    private final NamespacedKey guardKey;
+    private final NamespacedKey swordKey;
     private final File dataFile;
     private YamlConfiguration config;
     private YamlConfiguration data;
     private final Map<String, Boss> active = new HashMap<>();
     private final Map<String, Integer> waking = new HashMap<>();
     private final Map<Block, Long> fires = new HashMap<>();
+    private final Map<String, SleepingKing> sleepers = new HashMap<>();
+    private KingGate gate;
     private int ticks;
 
     public BossManager(FokendGreatBlacksmith plugin) {
         this.plugin = plugin;
         this.bossKey = new NamespacedKey(plugin, "boss");
         this.shotKey = new NamespacedKey(plugin, "boss_shot");
+        this.guardKey = new NamespacedKey(plugin, "boss_guard");
+        this.swordKey = new NamespacedKey(plugin, "king_sword");
         this.dataFile = new File(plugin.getDataFolder(), "bosses-data.yml");
         reload();
         this.data = YamlConfiguration.loadConfiguration(this.dataFile);
@@ -74,12 +88,31 @@ public final class BossManager implements Listener {
             this.plugin.saveResource("bosses.yml", false);
         }
         this.config = YamlConfiguration.loadConfiguration(file);
+        // файл на сервере старый, а боссы новые. чего в нём нет, дописываем из jar, чужие цифры не трогаем
+        try (InputStreamReader in = new InputStreamReader(Objects.requireNonNull(this.plugin.getResource("bosses.yml")), StandardCharsets.UTF_8)) {
+            YamlConfiguration fresh = YamlConfiguration.loadConfiguration(in);
+            boolean newBoss = IDS.stream().anyMatch(id -> !this.config.isConfigurationSection(id));
+            for (String key : fresh.getKeys(true)) {
+                if (!fresh.isConfigurationSection(key) && !this.config.isSet(key)) {
+                    this.config.set(key, fresh.get(key));
+                    this.config.setComments(key, fresh.getComments(key));
+                    this.config.setInlineComments(key, fresh.getInlineComments(key));
+                }
+            }
+            if (newBoss) {
+                this.config.save(file);
+            }
+        } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
+        }
     }
 
     public void shutdown() {
         List.copyOf(this.active.values()).forEach(Boss::remove);
         this.active.clear();
         List.copyOf(this.fires.keySet()).forEach(this::putOut);
+        this.sleepers.values().forEach(SleepingKing::remove);
+        this.sleepers.clear();
     }
 
     // ---- тик ----
@@ -98,6 +131,12 @@ public final class BossManager implements Listener {
                 boss.remove();
             }
         }
+        if (this.gate == null && this.ticks % 100 == 1 && room("king") != null) {
+            this.gate = KingGate.load(room("king").getWorld(), this.data.getConfigurationSection("king.gate"));
+        }
+        if (this.ticks % 6 == 0 && this.gate != null) {
+            this.gate.move(kingStands());
+        }
         if (this.ticks % 20 == 0) {
             IDS.forEach(this::checkRoom);
             long now = System.currentTimeMillis();
@@ -115,7 +154,12 @@ public final class BossManager implements Listener {
         if (cfg == null || room == null || this.active.containsKey(id) || nextAt(id) > System.currentTimeMillis()
                 || !room.getWorld().isChunkLoaded(room.getBlockX() >> 4, room.getBlockZ() >> 4)) {
             this.waking.remove(id);
+            wakeSleeper(id);
             return;
+        }
+        if (id.equals("king") && (this.sleepers.get(id) == null || !this.sleepers.get(id).isValid())) {
+            wakeSleeper(id);
+            this.sleepers.put(id, new SleepingKing(this, cfg, room));
         }
         double wake = cfg.getDouble("wake-radius", 10);
         List<Player> near = new ArrayList<>();
@@ -126,6 +170,12 @@ public final class BossManager implements Listener {
         }
         if (near.isEmpty()) {
             this.waking.remove(id);
+            return;
+        }
+        // прокопал стену мимо короля? молодец, но Ифрит без короля не выходит
+        if (id.equals("ifrit") && kingGuards(room)) {
+            this.waking.remove(id);
+            near.forEach(player -> player.sendActionBar(Component.text("Ифрит не выйдет, пока жив король", NamedTextColor.GOLD)));
             return;
         }
         int left = this.waking.merge(id, 1, Integer::sum);
@@ -147,9 +197,11 @@ public final class BossManager implements Listener {
         if (cfg == null || this.active.containsKey(id)) {
             return false;
         }
+        wakeSleeper(id);
         Boss boss = switch (id) {
             case "ifrit" -> new IfritBoss(this, cfg, room.clone());
             case "breeze" -> new HurricaneBreezeBoss(this, cfg, room.clone());
+            case "king" -> new WitheringKingBoss(this, cfg, room.clone());
             default -> throw new IllegalArgumentException(id);
         };
         if (!boss.entity.isValid()) {
@@ -162,7 +214,53 @@ public final class BossManager implements Listener {
         return true;
     }
 
+    private void setGate(KingGate found) {
+        if (this.gate != null) {
+            this.gate.open();
+        }
+        this.gate = found;
+        this.data.set("king.gate", null);
+        if (found != null) {
+            found.save(this.data.createSection("king.gate"));
+        }
+    }
+
+    /** Король на месте: сидит, дерётся или вот-вот сядет обратно. */
+    private boolean kingStands() {
+        return room("king") != null && (this.active.containsKey("king") || nextAt("king") <= System.currentTimeMillis());
+    }
+
+    private boolean kingGuards(Location ifritRoom) {
+        Location throne = room("king");
+        return throne != null && throne.getWorld().equals(ifritRoom.getWorld()) && throne.distanceSquared(ifritRoom) < 64 * 64 && kingStands();
+    }
+
+    private void wakeSleeper(String id) {
+        SleepingKing sleeper = this.sleepers.remove(id);
+        if (sleeper != null) {
+            sleeper.remove();
+        }
+    }
+
     // ---- то, чем пользуются боссы ----
+
+    void markGuard(Entity guard) {
+        guard.getPersistentDataContainer().set(this.guardKey, PersistentDataType.BYTE, (byte) 1);
+        guard.setPersistent(false);
+    }
+
+    /** Меч с рисунка. Сейчас падает редко, потому что бьёт больно. */
+    ItemStack kingSword() {
+        ItemStack sword = new ItemStack(Material.NETHERITE_SWORD);
+        sword.editMeta(meta -> {
+            meta.displayName(Component.text("Меч Иссушающего короля", NamedTextColor.GOLD).decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false));
+            meta.lore(List.of(Component.text("Удар иссушает на 3 секунды.", NamedTextColor.GRAY).decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false)));
+            meta.addEnchant(org.bukkit.enchantments.Enchantment.SHARPNESS, 5, true);
+            meta.addEnchant(org.bukkit.enchantments.Enchantment.FIRE_ASPECT, 2, true);
+            meta.getPersistentDataContainer().set(this.swordKey, PersistentDataType.BYTE, (byte) 1);
+        });
+        return sword;
+    }
 
     void markShot(Projectile shot, String id) {
         shot.getPersistentDataContainer().set(this.shotKey, PersistentDataType.STRING, id);
@@ -263,6 +361,59 @@ public final class BossManager implements Listener {
         }
     }
 
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onMelee(EntityDamageByEntityEvent event) {
+        // спящего короля не трогать, он ещё не проснулся
+        if (this.sleepers.values().stream().anyMatch(sleeper -> sleeper.owns(event.getEntity()))) {
+            event.setCancelled(true);
+            return;
+        }
+        if (!(event.getEntity() instanceof LivingEntity victim)) {
+            return;
+        }
+        // свой же магический урон сюда приходит ещё раз, иначе бьёт по кругу до бесконечности
+        Boss boss = bossOf(event.getDamager());
+        if (boss != null && event.getDamageSource().getDamageType() != DamageType.INDIRECT_MAGIC) {
+            boss.onMelee(event, victim);
+        }
+        if (event.getDamager() instanceof Player player && event.getCause() == EntityDamageEvent.DamageCause.ENTITY_ATTACK
+                && player.getInventory().getItemInMainHand().getPersistentDataContainer().has(this.swordKey)) {
+            victim.addPotionEffect(new PotionEffect(PotionEffectType.WITHER, 60, 1));
+        }
+    }
+
+    // пока закрыто, решётку не сломать. иначе её будут собирать на прутья
+    @EventHandler(ignoreCancelled = true)
+    public void onGateBreak(org.bukkit.event.block.BlockBreakEvent event) {
+        if (this.gate != null && this.gate.owns(event.getBlock())) {
+            event.setCancelled(true);
+            event.getPlayer().sendActionBar(Component.text("Сначала король", NamedTextColor.GOLD));
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onGateBoom(org.bukkit.event.entity.EntityExplodeEvent event) {
+        if (this.gate != null) {
+            event.blockList().removeIf(this.gate::owns);
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onGateBoom(org.bukkit.event.block.BlockExplodeEvent event) {
+        if (this.gate != null) {
+            event.blockList().removeIf(this.gate::owns);
+        }
+    }
+
+    // стража короля подчиняется королю, добычи с неё нет
+    @EventHandler(ignoreCancelled = true)
+    public void onGuardDeath(EntityDeathEvent event) {
+        if (event.getEntity().getPersistentDataContainer().has(this.guardKey)) {
+            event.getDrops().clear();
+            event.setDroppedExp(0);
+        }
+    }
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBossHurt(EntityDamageByEntityEvent event) {
         Boss boss = bossOf(event.getEntity());
@@ -307,7 +458,7 @@ public final class BossManager implements Listener {
     private Location room(String id) {
         ConfigurationSection s = this.data.getConfigurationSection(id + ".room");
         World world = s == null ? null : Bukkit.getWorld(s.getString("world", ""));
-        return world == null ? null : new Location(world, s.getDouble("x"), s.getDouble("y"), s.getDouble("z"));
+        return world == null ? null : new Location(world, s.getDouble("x"), s.getDouble("y"), s.getDouble("z"), (float) s.getDouble("yaw"), 0);
     }
 
     private long nextAt(String id) {
@@ -330,7 +481,7 @@ public final class BossManager implements Listener {
             return;
         }
         if (args.length < 3 || !IDS.contains(args[1].toLowerCase(Locale.ROOT)) || !ACTIONS.contains(args[2].toLowerCase(Locale.ROOT))) {
-            say(sender, "/blacksmith boss <ifrit|breeze> <room|clearroom|spawn|stop|reset|status> или /blacksmith boss reload", NamedTextColor.YELLOW);
+            say(sender, "/blacksmith boss <ifrit|breeze|king> <room|clearroom|spawn|stop|reset|status> или /blacksmith boss reload", NamedTextColor.YELLOW);
             return;
         }
         String id = args[1].toLowerCase(Locale.ROOT);
@@ -345,11 +496,22 @@ public final class BossManager implements Listener {
                 this.data.set(id + ".room.x", at.getBlockX() + 0.5);
                 this.data.set(id + ".room.y", at.getBlockY() + 0.1);
                 this.data.set(id + ".room.z", at.getBlockZ() + 0.5);
+                this.data.set(id + ".room.yaw", Math.round(at.getYaw() / 90f) * 90);
+                wakeSleeper(id);
+                if (id.equals("king")) {
+                    setGate(null);
+                    setGate(KingGate.find(room(id)));
+                    say(sender, this.gate != null ? "Решётка за троном найдена, откроется после победы над королём." : "Решётки за троном нет, король будет без неё.", NamedTextColor.GRAY);
+                }
                 save();
                 say(sender, "Готово, " + id + " живёт здесь. Проснётся, когда рядом будет игрок в выживании.", NamedTextColor.GREEN);
             }
             case "clearroom" -> {
                 this.data.set(id + ".room", null);
+                wakeSleeper(id);
+                if (id.equals("king")) {
+                    setGate(null);
+                }
                 save();
                 say(sender, "Комната убрана, сам " + id + " больше не появится.", NamedTextColor.GREEN);
             }
@@ -383,7 +545,7 @@ public final class BossManager implements Listener {
     }
 
     public List<String> complete(String[] args) {
-        List<String> options = args.length == 2 ? List.of("ifrit", "breeze", "reload") : args.length == 3 ? ACTIONS : List.of();
+        List<String> options = args.length == 2 ? List.of("ifrit", "breeze", "king", "reload") : args.length == 3 ? ACTIONS : List.of();
         String typed = args[args.length - 1].toLowerCase(Locale.ROOT);
         return options.stream().filter(option -> option.startsWith(typed)).toList();
     }

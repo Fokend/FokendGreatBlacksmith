@@ -121,7 +121,7 @@ final class HurricaneBreezeBoss extends Boss {
             tornado.at.getWorld().spawnParticle(i % 4 == 0 ? Particle.GUST : Particle.CLOUD,
                     tornado.at.clone().add(Math.cos(angle) * wide, high, Math.sin(angle) * wide), i % 4 == 0 && tornado.age % 6 != 0 ? 0 : 1, 0, 0, 0, 0);
         }
-        for (Player player : players(radius() * 1.5)) {
+        for (Player player : players(fightRadius())) {
             Location feet = player.getLocation();
             double flat = Math.hypot(feet.getX() - tornado.at.getX(), feet.getZ() - tornado.at.getZ());
             if (flat < 1.6 && Math.abs(feet.getY() - tornado.at.getY()) < 4 && tornado.caught.add(player.getUniqueId())) {
@@ -172,7 +172,7 @@ final class HurricaneBreezeBoss extends Boss {
 
     private void hitAround(double radius, double hearts) {
         Location center = this.entity.getLocation();
-        for (Player player : players(radius() * 1.5)) {
+        for (Player player : players(fightRadius())) {
             if (player.getLocation().distanceSquared(center) <= radius * radius && this.hitByMove.add(player.getUniqueId())) {
                 hurt(player, hearts);
                 Vector away = player.getLocation().toVector().subtract(center.toVector()).setY(0);

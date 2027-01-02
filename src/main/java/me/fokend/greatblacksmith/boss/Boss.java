@@ -72,6 +72,10 @@ abstract class Boss {
 
     abstract List<ItemStack> loot();
 
+    /** Босс задел кого-то руками или мечом. По умолчанию ванильный урон. */
+    void onMelee(org.bukkit.event.entity.EntityDamageByEntityEvent event, LivingEntity victim) {
+    }
+
     void cleanup() {
     }
 
@@ -82,7 +86,7 @@ abstract class Boss {
         }
         this.age++;
         if (this.age % 10 == 0) {
-            List<Player> players = players(radius() * 1.5);
+            List<Player> players = players(fightRadius());
             this.emptyTicks = players.isEmpty() ? this.emptyTicks + 10 : 0;
             if (this.emptyTicks >= EMPTY_ROOM_TICKS) {
                 return false;
@@ -141,6 +145,11 @@ abstract class Boss {
 
     final double radius() {
         return this.cfg.getDouble("room-radius", 18);
+    }
+
+    /** Кто дальше, тот в бою не участвует. У короля зал соседний с ареной Ифрита, поэтому настраивается. */
+    final double fightRadius() {
+        return this.cfg.getDouble("fight-radius", radius() * 1.5);
     }
 
     final double healthPart() {

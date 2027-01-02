@@ -46,3 +46,33 @@ breeze:
   drop:
     core: 1.0               # случайное из трёх обычных
     ominous-keys: 1
+
+king:
+  name: 'Иссушающий король'
+  health: 200
+  health-per-player: 70
+  scale: 2.2
+  respawn-hours: 24
+  room-radius: 30
+  fight-radius: 30          # кто дальше, тот не в бою
+  wake-radius: 14
+  max-hit: 20
+  melee-damage: 3
+  melee-every: 2
+  wither-seconds: 4
+  # меч над головой, через секунду огонь по полу. надо подпрыгнуть
+  wave-every: 8
+  wave-damage: 4
+  wave-radius: 12
+  guards-every: 20
+  guards: 3
+  guards-max: 6
+  # корона загорелась
+  rage-at: 0.3
+  rage-wave-every: 5
+  rage-speed: 1.35
+  rage-melee-every: 1.2
+  drop:
+    core: 1.0
+    skulls: 1
+    sword: 0.05             # Меч Иссушающего короля
